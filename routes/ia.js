@@ -2964,6 +2964,7 @@ Regras:
       !/\b(analis|compar|por\s*qu|explic|planej|estrat|relat[oó]rio|resum|diagnost|revis|pesquis|escrev|redij|crie\s+um|cria\s+um|projeto)/i.test(msgTxt);
     const fastTurn = channelKey === 'desktop' || channelKey === 'phone' || waCurta || /^\[Áudio transcrito\]/.test(msgTxt);
     // aviso: só na 2ª tentativa (vai pra IA, não pro histórico salvo)
+    // Fora do rápido (pedido longo/análise) e na 2ª tentativa de comando vai o modelo forte (Sonnet no Claude)
     const chamarDecisao = (fast, aviso = '') =>
       chamarIA({
         system: systemPrompt,
@@ -2972,7 +2973,8 @@ Regras:
         maxTokens: 2200,
         jsonMode: true,
         timeout: 28000,
-        fast
+        fast,
+        forte: !fast
       });
     // Fase 5.4: pergunta sobre a tela no PC vai direto pra "olhar a tela", sem esperar o modelo decidir
     // (com "Ei, Jarvis" na frente ele tratava como cumprimento e pedia o print)
