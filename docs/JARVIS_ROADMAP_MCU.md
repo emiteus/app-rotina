@@ -69,6 +69,8 @@ App novo no PC (Electron, Windows primeiro), separado do App Rotina.
 | 2.5 | **Voz de saída**: TTS com streaming, voz fixa do Jarvis, dá pra interromper falando por cima | resposta começa a tocar em menos de ~1,5 s |
 | 2.6 | **Tools locais `pc_*`** (allowlist): abrir/fechar app, volume, mídia (play/pause/próxima), print da tela sob pedido, ler arquivo em pastas liberadas, lembrete local | cada tool com risco próprio na matriz |
 
+**0.10.49 — "Jarvis" sozinho ✅.** O aceite do 2.4 ("fala “Jarvis, …” e ele entende") agora vale sem o "Ei": o Whisper local escuta as falas com o motor parado e acorda quando o nome é chamado (começo da frase, entre vírgulas ou no fim; artigo/preposição antes = falando dele). O "Ei Jarvis" continua junto e é o único que interrompe a resposta.
+
 Riscos por tool no PC:
 
 | Tool | Risco |
