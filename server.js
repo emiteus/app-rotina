@@ -136,6 +136,8 @@ app.use((req, res, next) => {
 app.use('/api/auth', authRouter);
 // Pareamento do Jarvis Desktop (código de uso único → token do aparelho)
 app.use('/api/jarvis-device', require('./routes/jarvis-device'));
+// Pedidos do Patrick (grupo do WhatsApp → PC do Mateus), pelo mesmo token de aparelho
+app.use('/api/patrick', require('./routes/patrick'));
 
 // Rotas privadas (requerem autenticacao)
 const tasksRouter = require('./routes/tasks');

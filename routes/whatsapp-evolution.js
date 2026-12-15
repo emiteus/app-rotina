@@ -338,6 +338,8 @@ router.post('/evolution', async (req, res) => {
       console.error('[whatsapp] evolution off — webhook ignorado');
       return;
     }
+    // Grupo dos vídeos do Patrick (lib/patrick-whats.js): tratado à parte; o Jarvis segue ignorando grupos.
+    require('../lib/patrick-whats').onWebhook(req.body || {});
     const msgs = parseEvolutionPayload(req.body || {});
     for (const m of msgs) {
       if (m.fromMe || m.isGroup) continue;
