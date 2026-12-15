@@ -138,6 +138,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/jarvis-device', require('./routes/jarvis-device'));
 // Pedidos do Patrick (grupo do WhatsApp → PC do Mateus), pelo mesmo token de aparelho
 app.use('/api/patrick', require('./routes/patrick'));
+app.use('/api/yuca', require('./routes/yuca'));
 
 // Rotas privadas (requerem autenticacao)
 const tasksRouter = require('./routes/tasks');
