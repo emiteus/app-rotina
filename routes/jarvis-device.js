@@ -123,4 +123,59 @@ router.post('/avisar', express.json({ limit: '8kb' }), async (req, res) => {
   }
 });
 
+/**
+ * Manda um vídeo (ou outro arquivo) pro WhatsApp do dono — pedido dele (14/12/2026): vídeo aprovado chega no whats
+ * pra postar direto do celular. Quem chama é o Claude Code (scripts/enviar-whats.js do Jarvis).
+ * POST /api/jarvis-device/enviar · body = bytes crus (application/octet-stream)
+ * Headers: Authorization, x-jarvis-mime, x-jarvis-filename e x-jarvis-legenda (URI-encoded), x-jarvis-tipo (document, o padrão — ele quer como arquivo; ou video|image).
+ * Vídeo que o WhatsApp recusa como vídeo vai de novo como documento (qualidade original). Conta no limite de avisos.
+ */
+router.post(
+  '/enviar',
+  express.raw({ type: 'application/octet-stream', limit: '95mb' }),
+  async (req, res) => {
+    try {
+      const device = await authenticateToken(bearer(req));
+      if (!device) return res.status(401).json({ erro: 'token inválido' });
+      if (device.kind === 'phone') return res.status(403).json({ erro: 'só o PC envia' });
+      const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || []);
+      if (!buf.length) return res.status(400).json({ erro: 'arquivo vazio' });
+      const agora = Date.now();
+      const lista = (avisos.get(device.id) || []).filter((t) => agora - t < 60 * 60 * 1000);
+      if (lista.length >= AVISOS_POR_HORA) return res.status(429).json({ erro: 'muitos avisos nesta hora' });
+      const { evolutionReady, sendWhatsAppMedia, phonesAllowed } = require('../lib/jarvis/host').requireLib('evolution');
+      if (!evolutionReady()) return res.status(503).json({ erro: 'WhatsApp fora do ar' });
+      const phones = phonesAllowed();
+      if (!phones.length) return res.status(503).json({ erro: 'nenhum número liberado' });
+      const dec = (h, padrao) => {
+        const v = String(req.get(h) || padrao);
+        try { return decodeURIComponent(v); } catch (_) { return v; }
+      };
+      const fileName = dec('x-jarvis-filename', 'video.mp4').slice(0, 180);
+      const legenda = dec('x-jarvis-legenda', '').slice(0, 800);
+      const mime = req.get('x-jarvis-mime') || 'video/mp4';
+      const tipo = ['video', 'document', 'image'].includes(req.get('x-jarvis-tipo')) ? req.get('x-jarvis-tipo') : 'document';
+      lista.push(agora);
+      avisos.set(device.id, lista);
+      const b64 = buf.toString('base64');
+      const caption = `🤖 ${device.name || 'PC'}${legenda ? `: ${legenda}` : ''}`;
+      let enviadoComo = tipo;
+      try {
+        await sendWhatsAppMedia(phones[0], b64, { mediatype: tipo, mime, fileName, caption });
+      } catch (e) {
+        if (tipo !== 'video') throw e;
+        console.error('[jarvis.device] enviar como vídeo falhou, indo como documento:', e.message);
+        await sendWhatsAppMedia(phones[0], b64, { mediatype: 'document', mime, fileName, caption });
+        enviadoComo = 'document';
+      }
+      console.log(JSON.stringify({ tag: 'jarvis.device', event: 'enviar', deviceId: device.id, bytes: buf.length, enviadoComo }));
+      res.set('Cache-Control', 'no-store');
+      res.json({ ok: true, enviadoComo });
+    } catch (e) {
+      console.error('[jarvis.device] enviar:', e.message);
+      res.status(500).json({ erro: 'falha ao enviar' });
+    }
+  }
+);
+
 module.exports = router;
