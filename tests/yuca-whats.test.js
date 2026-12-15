@@ -85,21 +85,41 @@ const pedido = (id) => db.get(`SELECT * FROM yuca_pedidos WHERE id = $1`, [id]);
 const ultimo = () => db.get(`SELECT * FROM yuca_pedidos ORDER BY id DESC LIMIT 1`);
 const envelhece = (id, s = 300) => db.run(`UPDATE yuca_pedidos SET atualizado_em = CURRENT_TIMESTAMP - $2::int * interval '1 second' WHERE id = $1`, [id, s]);
 
+test('na bagunça: recado, link, músicas e outro link → 2 pedidos, músicas e recado no lote', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  const PC = 'pc-teste';
+  const DRIVE2 = DRIVE.replace('1AbC', '9ZzZ');
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'fazer a transição e colocar a legenda só no final' }));
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: DRIVE }));
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, audioDoc: 'Preset (YUCA).wav' }));
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, audioDoc: 'Outra (YUCA).mp3' }));
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: DRIVE2 }));
+  const pedidos = await db.all(`SELECT * FROM yuca_pedidos WHERE drive_url IS NOT NULL ORDER BY id`);
+  assert.equal(pedidos.length, 2);
+  assert.ok(pedidos.every((p) => p.status === 'novo'));
+  assert.equal((await db.all(`SELECT * FROM yuca_pedidos WHERE status = 'solto'`)).length, 3);
+  assert.ok(!enviados.some((e) => e.tipo === 'texto'), 'sem mensagem no grupo, só reação');
+
+  assert.equal(await P.proximo(PC), null, 'espera o grupo ficar quieto');
+  await db.run(`UPDATE yuca_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  const job = await P.proximo(PC);
+  assert.equal(job.id, pedidos[0].id);
+  assert.equal(job.lote.musicas.length, 2);
+  assert.deepEqual(job.lote.musicas.map((m) => m.fileName), ['Preset (YUCA).wav', 'Outra (YUCA).mp3']);
+  assert.equal(job.lote.recados.length, 1);
+  await P.previa(job.id, PC, Buffer.from('mp4'), 'previa.mp4');
+});
+
 test('fluxo: Drive → música → prévia → ajuste → aprovado → final', async (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   const PC = 'pc-teste';
   await manda(msg({ de: `${YUCA}@s.whatsapp.net`, texto: DRIVE }));
   let p = await ultimo();
-  assert.equal(p.status, 'coletando');
-  assert.equal(p.drive_url, DRIVE);
-  assert.match(ultimoTexto(), /Falta a música/);
-  const bot = p.msg_ids[p.msg_ids.length - 1];
-
-  await manda(msg({ de: `${YUCA}@s.whatsapp.net`, audioDoc: 'Preset (YUCA).wav', cita: bot }));
-  p = await pedido(p.id);
   assert.equal(p.status, 'novo');
-  assert.equal(p.midias[0].papel, 'musica');
-  assert.match(ultimoTexto(), /Drive e música recebidos/);
+  assert.equal(p.drive_url, DRIVE);
+  await manda(msg({ de: `${YUCA}@s.whatsapp.net`, audioDoc: 'Preset (YUCA).wav', cita: p.msg_ids[0] }));
+  p = await pedido(p.id);
+  assert.equal(p.midias[0].papel, 'musica', 'música respondendo o link entra no pedido');
 
   assert.equal(await P.proximo(PC), null, 'espera 2 min');
   await envelhece(p.id);
@@ -132,12 +152,3 @@ test('fluxo: Drive → música → prévia → ajuste → aprovado → final', a
   assert.equal(enviados[enviados.length - 1].opts.fileName, `${p.id} yuca.mp4`);
 });
 
-test('"a música tá no drive" fecha o pedido sem arquivo', async (t) => {
-  if (!banco) return t.skip('sem TEST_DATABASE_URL');
-  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: DRIVE.replace('1AbC', '2XyZ') }));
-  let p = await ultimo();
-  assert.equal(p.status, 'coletando');
-  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'a música tá no drive também' }));
-  p = await pedido(p.id);
-  assert.equal(p.status, 'novo');
-});

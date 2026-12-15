@@ -86,6 +86,7 @@ router.get('/pedidos/:id/midia/:n', rota(async (req, res) => {
   res.send(buf);
 }));
 
+router.post('/pedidos/:id/cancelar', rota(async (req) => P.cancelarPeloPc(req.params.id)));
 router.get('/pedidos', rota(async (req) => ({ pedidos: await P.listar(req.query.limite) })));
 
 router.get('/config', rota(async () => ({ config: await P.lerConfig(true), desconhecidos: P.desconhecidos() })));
