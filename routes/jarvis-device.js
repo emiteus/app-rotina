@@ -158,7 +158,8 @@ router.post(
       lista.push(agora);
       avisos.set(device.id, lista);
       const b64 = buf.toString('base64');
-      const caption = `🤖 ${device.name || 'PC'}${legenda ? `: ${legenda}` : ''}`;
+      // 15/12/2026: ele quer só o arquivo, sem "🤖 Claude Code" escrito; legenda só se vier uma.
+      const caption = legenda;
       let enviadoComo = tipo;
       try {
         await sendWhatsAppMedia(phones[0], b64, { mediatype: tipo, mime, fileName, caption });
