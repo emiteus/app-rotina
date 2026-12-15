@@ -15,6 +15,7 @@ let banco = null;
 let P = null;
 let db = null;
 const enviados = []; // { tipo, para, texto?, opts? }
+const reacoes = []; // corpo do sendReaction
 let seq = 0;
 
 before(async () => {
@@ -29,6 +30,17 @@ before(async () => {
   evo.sendWhatsAppMedia = async (para, b64, opts) => {
     enviados.push({ tipo: 'midia', para, opts, bytes: Buffer.from(b64, 'base64').length });
     return { key: { id: `BOTM${++seq}` } };
+  };
+  process.env.EVOLUTION_URL = 'http://evo.teste';
+  process.env.EVOLUTION_API_KEY = 'x';
+  process.env.EVOLUTION_INSTANCE = 'inst';
+  const fetchReal = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('http://evo.teste/message/sendReaction/')) {
+      reacoes.push(JSON.parse(opts.body));
+      return new Response('{}', { status: 201, headers: { 'content-type': 'application/json' } });
+    }
+    return fetchReal(url, opts);
   };
   db = require('../lib/db');
   P = require('../lib/patrick-whats');
@@ -179,49 +191,111 @@ test('ignora outro grupo, mensagem do próprio Jarvis e gente de fora', async (t
   assert.ok(P.desconhecidos().some((d) => d.includes('123456@lid')));
 });
 
-test('mesmo remetente: vídeo comprimido + link viram um pedido, com aviso de HDR', async (t) => {
+test('bruto sem citar fica solto (com ✅); link sem citar é pedido próprio', async (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
+  const reacoes0 = reacoes.length;
   await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, video: true }));
-  let p = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  const s = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  assert.equal(s.status, 'solto');
+  assert.equal(s.midias[0].tipo, 'video');
+  assert.match(ultimoTexto(), /como \*vídeo\*/);
+  assert.equal(reacoes.length, reacoes0 + 1, 'reage ✅ no bruto');
+  assert.equal(reacoes[reacoes.length - 1].reaction, '✅');
+  assert.equal(reacoes[reacoes.length - 1].key.participant, `${PATRICK}@s.whatsapp.net`);
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, texto: 'https://vm.tiktok.com/ZMabc/' }));
+  const p = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  assert.notEqual(p.id, s.id);
   assert.equal(p.status, 'coletando');
-  assert.equal(p.midias[0].tipo, 'video');
-  assert.equal(p.midias[0].bytes, 1234);
-  const textos = enviados.filter((e) => e.tipo === 'texto').slice(-2).map((e) => e.texto).join('\n');
-  assert.match(textos, /como \*vídeo\*/);
-  assert.match(textos, /Falta o link/);
-  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, texto: 'ref: https://vm.tiktok.com/ZMabc/ faz igual' }));
-  p = await pedido(p.id);
-  assert.equal(p.status, 'novo');
-  assert.equal(p.ref_url, 'https://vm.tiktok.com/ZMabc/');
-  assert.equal(p.textos.length, 1, 'texto com link e observação fica guardado');
+  assert.equal((await pedido(s.id)).status, 'solto', 'o bruto continua solto até o PC casar');
   await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'cancela', cita: p.msg_ids[0] }));
   assert.equal((await pedido(p.id)).status, 'cancelado');
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE id = $1`, [s.id]);
 });
 
-test('bruto sem citar: entra no único pedido esperando; com dois, pede pra responder', async (t) => {
+test('casar: brutos na bagunça vão pra ref certa; sem certeza, pergunta uma vez', async (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
-  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/UM/' }));
-  const um = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
-  await envelhece(um.id, 3600); // fora da janela de 15 min do Mateus
-  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_1.MOV' }));
-  assert.equal((await pedido(um.id)).status, 'novo');
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/AAA/' }));
+  const a = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/BBB/' }));
+  const b = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  assert.notEqual(a.id, b.id, 'dois links seguidos = dois pedidos');
+  assert.match(ultimoTexto(), /ref anotada\.$/);
+  for (const f of ['IMG_1.MOV', 'IMG_2.MOV', 'IMG_3.MOV']) await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: f }));
+  const soltos = await db.all(`SELECT * FROM patrick_pedidos WHERE status = 'solto' ORDER BY id`);
+  assert.equal(soltos.length, 3);
+  assert.equal(await P.proximo('pc-c'), null, 'espera os brutos pararem de chegar');
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  let job = await P.proximo('pc-c');
+  assert.equal(job.tarefa, 'casar');
+  assert.equal(job.soltos.length, 3);
+  assert.deepEqual(job.refs.map((r) => r.id).sort(), [a.id, b.id].sort());
+  assert.equal(job.soltos[0].midias[0].fileName, 'IMG_1.MOV');
+  await P.sinal(job.id, 'pc-c', { nota: 'olhando' });
+  const [s1, s2, s3] = soltos.map((x) => x.id);
+  const r = await P.casar('pc-c', [
+    { solto: s1, pedido: a.id, motivo: 'mostra a ref no começo' },
+    { solto: s2, pedido: a.id, motivo: '2º take' },
+    { solto: s3, pedido: null, motivo: 'não aparece a ref' }
+  ]);
+  assert.deepEqual(r, { juntados: 2, sem_ref: 1 });
+  const pa = await pedido(a.id);
+  assert.equal(pa.status, 'novo');
+  assert.deepEqual(pa.midias.map((x) => x.fileName), ['IMG_1.MOV', 'IMG_2.MOV']);
+  assert.equal((await pedido(s1)).status, 'juntado');
+  assert.equal((await pedido(s3)).status, 'solto');
+  const msgTxt = ultimoTexto();
+  assert.match(msgTxt, new RegExp(`IMG_1\\.MOV → #${a.id}`));
+  assert.match(msgTxt, /Não achei a ref de: IMG_3\.MOV/);
+  // citar o bruto juntado acha o pedido certo, não o solto antigo
+  assert.equal((await db.get(`SELECT id FROM patrick_pedidos WHERE msg_ids ? $1 AND status <> 'juntado' ORDER BY id DESC LIMIT 1`, [soltos[0].msg_ids[0]])).id, a.id);
 
-  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/DOIS/' }));
-  const dois = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
-  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/TRES/' })); // logo em seguida
-  const tres = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
-  assert.notEqual(tres.id, dois.id);
-  await envelhece(tres.id, 3600);
-  const n = (await db.get(`SELECT count(*)::int n FROM patrick_pedidos`)).n;
-  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_2.MOV' }));
-  assert.equal((await db.get(`SELECT count(*)::int n FROM patrick_pedidos`)).n, n, 'não cria nem chuta');
-  assert.match(ultimoTexto(), /mais de um pedido esperando bruto/);
+  // sem ref nova, não tenta de novo
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  job = await P.proximo('pc-c');
+  assert.notEqual(job?.tarefa, 'casar');
+  if (job) await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE id = $1`, [job.id]);
+  // ref nova → tenta de novo só com o que sobrou, e não pergunta de novo
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/CCC/' }));
+  const c = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes', criado_em = criado_em + interval '1 second' WHERE id = $1`, [c.id]);
+  job = await P.proximo('pc-c');
+  assert.equal(job.tarefa, 'casar');
+  assert.deepEqual(job.soltos.map((x) => x.id), [s3]);
+  const antes = enviados.length;
+  await P.casar('pc-c', [{ solto: s3, pedido: null }]);
+  assert.equal(enviados.length, antes, 'já perguntou desse bruto: não pergunta de novo');
+
+  // responder o bruto solto com o link de uma ref que já tem pedido → junta nele
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/CCC/', cita: soltos[2].msg_ids[0] }));
+  assert.equal((await pedido(s3)).status, 'juntado');
+  assert.equal((await pedido(c.id)).status, 'novo');
+  assert.match(ultimoTexto(), new RegExp(`IMG_3\\.MOV → #${c.id}`));
+});
+
+test('casar com erro do PC: devolve os brutos e avisa uma vez', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/DDD/' }));
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_9.MOV' }));
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  const job = await P.proximo('pc-d');
+  assert.equal(job.tarefa, 'casar');
+  await assert.rejects(P.casar('outro-pc', []), /nenhum bruto/);
+  await P.casar('pc-d', [], 'Claude sem login');
+  assert.equal((await pedido(job.soltos[0].id)).status, 'solto');
+  assert.match(ultimoTexto(), /Não consegui ver de qual ref é: IMG_9\.MOV \(Claude sem login\)/);
+  // PC que some no meio do casar: volta pra solto
+  await db.run(`UPDATE patrick_pedidos SET status = 'casando', trabalhador = 'pc-d', heartbeat_em = CURRENT_TIMESTAMP - interval '1 hour' WHERE id = $1`, [job.soltos[0].id]);
+  await P.proximo('pc-d');
+  assert.equal((await pedido(job.soltos[0].id)).status, 'solto');
 });
 
 test('PC que some no meio: pedido volta pra fila com os mesmos ajustes', async (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   // limpa a fila dos testes anteriores
-  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status IN ('novo', 'ajustar', 'aprovado')`);
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
   await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/QUEDA/' }));
   const p = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
   await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_Q.MOV', cita: p.msg_ids[0] }));

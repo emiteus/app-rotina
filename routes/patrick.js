@@ -2,7 +2,8 @@
  * Pedidos do Patrick (grupo do WhatsApp → PC do Mateus). Só o PC pareado do Jarvis, pelo token de aparelho
  * (o mesmo de /api/jarvis-device/avisar e /enviar). Lógica em lib/patrick-whats.js.
  *
- * GET  /api/patrick/proximo                    → { pedido } (null = nada a fazer); já marca montando/exportando
+ * GET  /api/patrick/proximo                    → { pedido } (null = nada a fazer); tarefa montar | exportar | casar
+ * POST /api/patrick/casar                      { resultados: [{ solto, pedido|null, motivo }], erro? }  brutos soltos → pedidos
  * POST /api/patrick/pedidos/:id/sinal          { nota?, sessao? }  PC vivo (a cada minuto durante a montagem)
  * POST /api/patrick/pedidos/:id/erro           { nota }            não deu: avisa no grupo
  * POST /api/patrick/pedidos/:id/previa         bytes do mp4 → vídeo no grupo, status previa
@@ -67,6 +68,9 @@ router.post('/pedidos/:id/sinal', express.json({ limit: '16kb' }), rota(async (r
 router.post('/pedidos/:id/erro', express.json({ limit: '16kb' }), rota(async (req) => {
   await P.erro(req.params.id, req.device.id, req.body?.nota);
 }));
+
+// Resultado da tarefa 'casar': { resultados: [{ solto, pedido | null, motivo }], erro? }
+router.post('/casar', express.json({ limit: '64kb' }), rota(async (req) => P.casar(req.device.id, req.body?.resultados, req.body?.erro)));
 
 router.post(
   '/pedidos/:id/previa',
