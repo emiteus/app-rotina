@@ -316,6 +316,54 @@ test('PC que some no meio: pedido volta pra fila com os mesmos ajustes', async (
   assert.match(ultimoTexto(), /não consegui montar \(ref não baixou\)/);
 });
 
+test('versão alternativa do PC: as duas prévias valem e o aprovado escolhe a versão', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/ALTER/' }));
+  const p = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_A.MOV', cita: p.msg_ids[0] }));
+  await envelhece(p.id);
+  await P.proximo('pc-a');
+  await P.previa(p.id, 'pc-a', Buffer.from('v1'));
+  const v1 = (await pedido(p.id)).previa_msg_id;
+  await assert.rejects(P.alternativa(p.id, {}), /falta o texto/);
+  await P.alternativa(p.id, { texto: 'Patrick dentro da caixa com faixas pretas, como na ref', legenda: 'Patrick na caixa com faixas pretas, como na ref' });
+  assert.equal((await pedido(p.id)).status, 'ajustar');
+  await envelhece(p.id, 90);
+  const job = await P.proximo('pc-a');
+  assert.equal(job.ajustes.at(-1).de, 'pc');
+  await P.previa(p.id, 'pc-a', Buffer.from('v2'));
+  const leg = enviados.at(-1).opts.caption;
+  assert.match(leg, /versão 2, alternativa\): Patrick na caixa/);
+  assert.match(leg, /anterior continua valendo/);
+  const v2 = (await pedido(p.id)).previa_msg_id;
+  assert.notEqual(v1, v2);
+  await assert.rejects(P.alternativa(p.id + 999, { texto: 'x' }), /não existe/);
+  // aprovado respondendo a v1 → exporta a v1
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'aprovado', cita: v1 }));
+  let q = await pedido(p.id);
+  assert.equal(q.status, 'aprovado');
+  assert.equal(q.versao_final, 1);
+  assert.match(ultimoTexto(), /aprovado \(versão 1\)/);
+  const exp = await P.proximo('pc-a');
+  assert.equal(exp.tarefa, 'exportar');
+  assert.equal(exp.versao_final, 1);
+  await P.final(p.id, 'pc-a', Buffer.from('final'));
+  // e respondendo a última → versão mais nova (versao_final null)
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/ALTER2/' }));
+  const p2 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_B.MOV', cita: p2.msg_ids[0] }));
+  await envelhece(p2.id);
+  await P.proximo('pc-a');
+  await P.previa(p2.id, 'pc-a', Buffer.from('v1'));
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'aprovado', cita: (await pedido(p2.id)).previa_msg_id }));
+  q = await pedido(p2.id);
+  assert.equal(q.status, 'aprovado');
+  assert.equal(q.versao_final, null);
+  await P.proximo('pc-a');
+  await P.final(p2.id, 'pc-a', Buffer.from('final'));
+});
+
 test('PC que reinicia: liberar devolve na hora só o que era dele', async (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);

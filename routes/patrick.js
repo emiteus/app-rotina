@@ -7,6 +7,7 @@
  * POST /api/patrick/casar                      { resultados: [{ solto, pedido|null, motivo }], erro? }  brutos soltos → pedidos
  * POST /api/patrick/pedidos/:id/sinal          { nota?, sessao? }  PC vivo (a cada minuto durante a montagem)
  * POST /api/patrick/pedidos/:id/erro           { nota }            não deu: avisa no grupo
+ * POST /api/patrick/pedidos/:id/alternativa    { texto, legenda }  PC pede outra versão pro Mateus escolher (a anterior segue aprovável)
  * POST /api/patrick/pedidos/:id/previa         bytes do mp4 → vídeo no grupo, status previa
  * POST /api/patrick/pedidos/:id/final          bytes do mp4 → arquivo no grupo (sem legenda), status entregue
  * GET  /api/patrick/pedidos/:id/midia/:n       reserva: mídia pela Evolution (até 60 MB)
@@ -72,6 +73,8 @@ router.post('/pedidos/:id/erro', express.json({ limit: '16kb' }), rota(async (re
 
 // Resultado da tarefa 'casar': { resultados: [{ solto, pedido | null, motivo }], erro? }
 router.post('/liberar', rota(async (req) => P.liberar(req.device.id)));
+
+router.post('/pedidos/:id/alternativa', express.json({ limit: '16kb' }), rota(async (req) => P.alternativa(Number(req.params.id), req.body || {})));
 
 router.post('/casar', express.json({ limit: '64kb' }), rota(async (req) => P.casar(req.device.id, req.body?.resultados, req.body?.erro)));
 
