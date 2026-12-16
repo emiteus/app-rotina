@@ -433,6 +433,28 @@ test('reusar: bruto de outro pedido entra num pedido que só tem a ref', async (
   assert.equal((await pedido(d3.id)).status, 'novo');
 });
 
+test('aprovar pelo PC: versão escolhida fora do grupo', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/APROVAPC/' }));
+  const p = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await assert.rejects(P.aprovarPc(p.id, { versao: 1 }), /só prévia/);
+  await db.run(`UPDATE patrick_pedidos SET status = 'previa', versao = 4 WHERE id = $1`, [p.id]);
+  await assert.rejects(P.aprovarPc(p.id, { versao: 5 }), /não existe/);
+  assert.deepEqual(await P.aprovarPc(p.id, { versao: 3 }), { ok: true, versao: 3 });
+  let x = await pedido(p.id);
+  assert.equal(x.status, 'aprovado');
+  assert.equal(x.versao_final, 3);
+  const job = await P.proximo('pc-a');
+  assert.equal(job.id, p.id);
+  assert.equal(job.tarefa, 'exportar');
+  await P.erro(p.id, 'pc-a', 'teste');
+  await db.run(`UPDATE patrick_pedidos SET status = 'previa', versao_final = NULL WHERE id = $1`, [p.id]);
+  await P.aprovarPc(p.id, {});
+  x = await pedido(p.id);
+  assert.equal(x.versao_final, null, 'sem versão: a última');
+});
+
 test('leitura pura: aprovação, links e mídia', (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   const { aprova, linksDe, midiaDe } = P._puro;

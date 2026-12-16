@@ -79,6 +79,9 @@ router.post('/pedidos/:id/alternativa', express.json({ limit: '16kb' }), rota(as
 // Bruto de outro pedido: { de: <id>, arquivos?: [nomes] } (pedido com ref esperando bruto)
 router.post('/pedidos/:id/reusar', express.json({ limit: '16kb' }), rota(async (req) => P.reusar(Number(req.params.id), req.body || {})));
 
+// Aprovação dada fora do grupo: { versao? } (sem versão = a última prévia)
+router.post('/pedidos/:id/aprovar', express.json({ limit: '4kb' }), rota(async (req) => P.aprovarPc(Number(req.params.id), req.body || {})));
+
 router.post('/casar', express.json({ limit: '64kb' }), rota(async (req) => P.casar(req.device.id, req.body?.resultados, req.body?.erro)));
 
 router.post(
