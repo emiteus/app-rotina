@@ -93,6 +93,7 @@ router.post(
   rota(async (req) => P.entregarPeloPc(req.params.id, bytes(req), String(req.query.tipo || 'previa')))
 );
 router.post('/pedidos/:id/reabrir', rota(async (req) => P.reabrirPeloPc(req.params.id)));
+router.get('/pedidos/:id', rota(async (req) => P.lerPeloPc(req.params.id)));
 router.get('/pedidos', rota(async (req) => ({ pedidos: await P.listar(req.query.limite) })));
 
 router.get('/config', rota(async () => ({ config: await P.lerConfig(true), desconhecidos: P.desconhecidos() })));
