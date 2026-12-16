@@ -87,6 +87,11 @@ router.get('/pedidos/:id/midia/:n', rota(async (req, res) => {
 }));
 
 router.post('/pedidos/:id/cancelar', rota(async (req) => P.cancelarPeloPc(req.params.id)));
+router.post(
+  '/pedidos/:id/entregar',
+  express.raw({ type: 'application/octet-stream', limit: '95mb' }),
+  rota(async (req) => P.entregarPeloPc(req.params.id, bytes(req), String(req.query.tipo || 'previa')))
+);
 router.post('/pedidos/:id/reabrir', rota(async (req) => P.reabrirPeloPc(req.params.id)));
 router.get('/pedidos', rota(async (req) => ({ pedidos: await P.listar(req.query.limite) })));
 
