@@ -402,6 +402,37 @@ test('PC que reinicia: liberar devolve na hora só o que era dele', async (t) =>
   await P.erro(p.id, 'pc-a', 'teste');
 });
 
+test('reusar: bruto de outro pedido entra num pedido que só tem a ref', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/ORIGEM/' }));
+  const o = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_A.MOV', cita: o.msg_ids[0] }));
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_B.MOV', cita: o.msg_ids[0] }));
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/SOHEADLINE/' }));
+  const d = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  assert.equal(d.status, 'coletando');
+  await assert.rejects(P.reusar(d.id, { de: o.id, arquivos: ['NAOEXISTE.MOV'] }), /nenhum bruto/);
+  const r = await P.reusar(d.id, { de: o.id, arquivos: ['IMG_B.MOV'] });
+  assert.deepEqual(r.brutos, ['IMG_B.MOV']);
+  const d2 = await pedido(d.id);
+  assert.equal(d2.status, 'novo');
+  assert.deepEqual(d2.midias.filter((x) => x.papel === 'bruto').map((x) => x.fileName), ['IMG_B.MOV']);
+  assert.equal((await pedido(o.id)).midias.filter((x) => x.papel === 'bruto').length, 2, 'a origem fica como estava');
+  await assert.rejects(P.reusar(d.id, { de: o.id, arquivos: ['IMG_B.MOV'] }), /nenhum bruto/, 'não duplica');
+  assert.deepEqual((await P.reusar(d.id, { de: o.id })).brutos, ['IMG_A.MOV'], 'sem filtro: só o que falta');
+  await assert.rejects(P.reusar(o.id + 999, { de: o.id }), /não existe/);
+  // bruto solto reaproveitado: vira 'juntado' e sai do casar
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/OUTRAHEADLINE/' }));
+  const d3 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_SOLTO.MOV' }));
+  const s = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  assert.equal(s.status, 'solto');
+  await P.reusar(d3.id, { de: s.id });
+  assert.equal((await pedido(s.id)).status, 'juntado');
+  assert.equal((await pedido(d3.id)).status, 'novo');
+});
+
 test('leitura pura: aprovação, links e mídia', (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   const { aprova, linksDe, midiaDe } = P._puro;
