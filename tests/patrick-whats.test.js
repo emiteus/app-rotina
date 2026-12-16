@@ -349,6 +349,26 @@ test('versão alternativa do PC: as duas prévias valem e o aprovado escolhe a v
   assert.equal(exp.tarefa, 'exportar');
   assert.equal(exp.versao_final, 1);
   await P.final(p.id, 'pc-a', Buffer.from('final'));
+  // alternativa pedida e ainda na fila (ou montando): aprovar a v1 vale e cancela a alternativa
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/ALTER3/' }));
+  const p3 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_C.MOV', cita: p3.msg_ids[0] }));
+  await envelhece(p3.id);
+  await P.proximo('pc-a');
+  await P.previa(p3.id, 'pc-a', Buffer.from('v1'));
+  const p3v1 = (await pedido(p3.id)).previa_msg_id;
+  await P.alternativa(p3.id, { texto: 'zoom no Patrick' });
+  await envelhece(p3.id, 90);
+  assert.equal((await P.proximo('pc-a')).id, p3.id);
+  assert.equal((await pedido(p3.id)).status, 'montando');
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'aprovado', cita: p3v1 }));
+  q = await pedido(p3.id);
+  assert.equal(q.status, 'aprovado');
+  assert.equal(q.versao_final, 1, 'versão explícita: o final.mp4 pode estar sendo reescrito pela alternativa');
+  assert.match(ultimoTexto(), /alternativa não vai mais/);
+  await assert.rejects(P.sinal(p3.id, 'pc-a', {}), /não está com este PC/, 'o PC que montava a alternativa para');
+  await P.proximo('pc-a');
+  await P.final(p3.id, 'pc-a', Buffer.from('final'));
   // e respondendo a última → versão mais nova (versao_final null)
   await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/ALTER2/' }));
   const p2 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
