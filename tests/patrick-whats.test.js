@@ -316,6 +316,24 @@ test('PC que some no meio: pedido volta pra fila com os mesmos ajustes', async (
   assert.match(ultimoTexto(), /não consegui montar \(ref não baixou\)/);
 });
 
+test('PC que reinicia: liberar devolve na hora só o que era dele', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/REINICIO/' }));
+  const p = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_R.MOV', cita: p.msg_ids[0] }));
+  await envelhece(p.id);
+  let job = await P.proximo('pc-a');
+  assert.equal(job.id, p.id);
+  assert.equal((await P.liberar('pc-outro')).pedidos.length, 0, 'outro PC não mexe');
+  assert.equal((await pedido(p.id)).status, 'montando');
+  assert.deepEqual((await P.liberar('pc-a')).pedidos, [p.id]);
+  assert.equal((await pedido(p.id)).status, 'novo');
+  job = await P.proximo('pc-a');
+  assert.equal(job.id, p.id, 'volta na hora, sem esperar');
+  await P.erro(p.id, 'pc-a', 'teste');
+});
+
 test('leitura pura: aprovação, links e mídia', (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   const { aprova, linksDe, midiaDe } = P._puro;

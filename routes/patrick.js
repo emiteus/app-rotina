@@ -3,6 +3,7 @@
  * (o mesmo de /api/jarvis-device/avisar e /enviar). Lógica em lib/patrick-whats.js.
  *
  * GET  /api/patrick/proximo                    → { pedido } (null = nada a fazer); tarefa montar | exportar | casar
+ * POST /api/patrick/liberar                    PC religou: o que estava com ele (montando/exportando/casando) volta pra fila na hora
  * POST /api/patrick/casar                      { resultados: [{ solto, pedido|null, motivo }], erro? }  brutos soltos → pedidos
  * POST /api/patrick/pedidos/:id/sinal          { nota?, sessao? }  PC vivo (a cada minuto durante a montagem)
  * POST /api/patrick/pedidos/:id/erro           { nota }            não deu: avisa no grupo
@@ -70,6 +71,8 @@ router.post('/pedidos/:id/erro', express.json({ limit: '16kb' }), rota(async (re
 }));
 
 // Resultado da tarefa 'casar': { resultados: [{ solto, pedido | null, motivo }], erro? }
+router.post('/liberar', rota(async (req) => P.liberar(req.device.id)));
+
 router.post('/casar', express.json({ limit: '64kb' }), rota(async (req) => P.casar(req.device.id, req.body?.resultados, req.body?.erro)));
 
 router.post(
