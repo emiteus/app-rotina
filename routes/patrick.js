@@ -82,6 +82,9 @@ router.post('/pedidos/:id/reusar', express.json({ limit: '16kb' }), rota(async (
 // Aprovação dada fora do grupo: { versao? } (sem versão = a última prévia)
 router.post('/pedidos/:id/aprovar', express.json({ limit: '4kb' }), rota(async (req) => P.aprovarPc(Number(req.params.id), req.body || {})));
 
+// Reprocessa mensagens antigas do grupo (ex.: áudios de antes da transcrição): { ids: [msgId] }
+router.post('/reprocessar', express.json({ limit: '8kb' }), rota(async (req) => P.reprocessar(req.body?.ids)));
+
 router.post('/casar', express.json({ limit: '64kb' }), rota(async (req) => P.casar(req.device.id, req.body?.resultados, req.body?.erro)));
 
 router.post(

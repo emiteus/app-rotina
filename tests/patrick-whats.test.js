@@ -36,6 +36,9 @@ before(async () => {
   process.env.EVOLUTION_INSTANCE = 'inst';
   const fetchReal = globalThis.fetch;
   globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('http://evo.teste/chat/getBase64FromMediaMessage/')) {
+      return new Response(JSON.stringify({ base64: Buffer.from('ogg-falso').toString('base64') }), { status: 201, headers: { 'content-type': 'application/json' } });
+    }
     if (String(url).startsWith('http://evo.teste/message/sendReaction/')) {
       reacoes.push(JSON.parse(opts.body));
       return new Response('{}', { status: 201, headers: { 'content-type': 'application/json' } });
@@ -55,7 +58,7 @@ after(async () => {
 });
 
 let nMsg = 0;
-function msg({ de, texto, doc, video, cita, grupo = GRUPO, fromMe = false }) {
+function msg({ de, texto, doc, video, audio, cita, grupo = GRUPO, fromMe = false }) {
   const id = `M${++nMsg}`;
   const ctx = cita ? { contextInfo: { stanzaId: cita } } : {};
   let message;
@@ -70,6 +73,8 @@ function msg({ de, texto, doc, video, cita, grupo = GRUPO, fromMe = false }) {
         }
       }
     };
+  } else if (audio) {
+    message = { audioMessage: { url: 'https://mmg.whatsapp.net/a.enc', mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: 5, mediaKey: 'CCCC', ...ctx } };
   } else if (video) {
     message = { videoMessage: { url: 'https://mmg.whatsapp.net/v.enc', mimetype: 'video/mp4', fileLength: '1234', mediaKey: 'BBBB', caption: texto || undefined, ...ctx } };
   } else if (cita) {
@@ -453,6 +458,43 @@ test('aprovar pelo PC: versão escolhida fora do grupo', async (t) => {
   await P.aprovarPc(p.id, {});
   x = await pedido(p.id);
   assert.equal(x.versao_final, null, 'sem versão: a última');
+});
+
+test('áudio no grupo: a voz é transcrita e vale como texto (aprovado, ajuste, falha)', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/AUDIO1/' }));
+  const p = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'IMG_AU.MOV', cita: p.msg_ids[0] }));
+  await envelhece(p.id);
+  assert.equal((await P.proximo('pc-a')).id, p.id);
+  await P.previa(p.id, 'pc-a', Buffer.from('mp4'), 'previa.mp4');
+  const prev = (await pedido(p.id)).previa_msg_id;
+  let ouvido = 'tira o emoji e põe a música mais alta';
+  P._setTranscrever(async (b64, mime) => {
+    assert.equal(Buffer.from(b64, 'base64').toString(), 'ogg-falso');
+    assert.match(mime, /^audio\/ogg/);
+    return ouvido;
+  });
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, audio: true, cita: prev }));
+  let x = await pedido(p.id);
+  assert.equal(x.status, 'ajustar');
+  assert.equal(x.ajustes.at(-1).texto, ouvido);
+  assert.ok(enviados.some((e) => e.tipo === 'texto' && e.texto.startsWith(`🎤 Ouvi (#${p.id}): "tira o emoji`)), 'confirma o que ouviu');
+  // aprovado por voz numa prévia nova
+  await envelhece(p.id);
+  assert.equal((await P.proximo('pc-a')).id, p.id);
+  await P.previa(p.id, 'pc-a', Buffer.from('mp4-2'), 'previa.mp4');
+  ouvido = 'Aprovado.';
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, audio: true, cita: (await pedido(p.id)).previa_msg_id }));
+  assert.equal((await pedido(p.id)).status, 'aprovado');
+  // não deu pra ouvir: avisa e não mexe no pedido
+  P._setTranscrever(async () => null);
+  const antes = enviados.length;
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, audio: true, cita: prev }));
+  assert.equal((await pedido(p.id)).status, 'aprovado');
+  assert.match(enviados.slice(antes).map((e) => e.texto).join(' '), /Não consegui ouvir/);
+  await P.erro(p.id, 'pc-a', 'fim').catch(() => {});
 });
 
 test('leitura pura: aprovação, links e mídia', (t) => {
