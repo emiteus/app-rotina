@@ -89,6 +89,8 @@ async function manda(m) {
   await P.onWebhook(m.body);
   return m.id;
 }
+const ultimaReacao = () => reacoes.at(-1)?.reaction;
+const reagiuEm = (id, e) => reacoes.some((r) => r.key.id === id && r.reaction === e);
 const ultimoTexto = () => [...enviados].reverse().find((e) => e.tipo === 'texto')?.texto || '';
 const pedido = async (id) => db.get(`SELECT * FROM patrick_pedidos WHERE id = $1`, [id]);
 const envelhece = async (id, s = 300) =>
@@ -102,11 +104,10 @@ test('fluxo completo: link → bruto → prévia → ajuste → aprovado → fin
   let p = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
   assert.equal(p.status, 'coletando');
   assert.equal(p.ref_url, 'https://www.instagram.com/reel/ABC123/');
-  assert.match(ultimoTexto(), /ref anotada/);
   const botRef = p.msg_ids[p.msg_ids.length - 1];
-  assert.match(botRef, /^BOT/);
+  assert.ok(reagiuEm(botRef, '🎬'), 'ref anotada = reação 🎬 no link, sem texto');
 
-  // Patrick responde a mensagem do bot com o bruto como arquivo (chega com o id @lid)
+  // Patrick responde a mensagem do link com o bruto como arquivo (chega com o id @lid)
   await manda(msg({ de: PATRICK_LID, doc: 'IMG_0900.MOV', cita: botRef }));
   p = await pedido(p.id);
   assert.equal(p.status, 'novo');
@@ -115,7 +116,7 @@ test('fluxo completo: link → bruto → prévia → ajuste → aprovado → fin
   assert.equal(p.midias[0].bytes, 52428800);
   assert.equal(p.midias[0].meta.jpegThumbnail, undefined, 'miniatura não vai pro banco');
   assert.equal(p.midias[0].meta.mediaKey, 'AAAA');
-  assert.match(ultimoTexto(), /ref e bruto recebidos/);
+  assert.equal(ultimaReacao(), '🎬');
 
   // espera de 2 min antes de o PC pegar
   assert.equal(await P.proximo(PC), null);
@@ -156,7 +157,7 @@ test('fluxo completo: link → bruto → prévia → ajuste → aprovado → fin
   await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'e deixa o texto mais pra cima', cita: previaId }));
   p = await pedido(p.id);
   assert.equal(p.status, 'montando');
-  assert.match(ultimoTexto(), /depois desta montagem/);
+  assert.equal(ultimaReacao(), '✍️');
   r = await P.previa(p.id, PC, Buffer.from('mp4-v2'));
   assert.deepEqual(r, { status: 'ajustar', versao: 2 });
   await envelhece(p.id, 90);
@@ -196,7 +197,7 @@ test('ignora outro grupo, mensagem do próprio Jarvis e gente de fora', async (t
   assert.ok(P.desconhecidos().some((d) => d.includes('123456@lid')));
 });
 
-test('bruto sem citar fica solto (com ✅); link sem citar é pedido próprio', async (t) => {
+test('bruto sem citar fica solto (com 🎬); link sem citar é pedido próprio', async (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
   const reacoes0 = reacoes.length;
@@ -205,8 +206,8 @@ test('bruto sem citar fica solto (com ✅); link sem citar é pedido próprio', 
   assert.equal(s.status, 'solto');
   assert.equal(s.midias[0].tipo, 'video');
   assert.match(ultimoTexto(), /como \*vídeo\*/);
-  assert.equal(reacoes.length, reacoes0 + 1, 'reage ✅ no bruto');
-  assert.equal(reacoes[reacoes.length - 1].reaction, '✅');
+  assert.equal(reacoes.length, reacoes0 + 1, 'reage 🎬 no bruto');
+  assert.equal(reacoes[reacoes.length - 1].reaction, '🎬');
   assert.equal(reacoes[reacoes.length - 1].key.participant, `${PATRICK}@s.whatsapp.net`);
   await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, texto: 'https://vm.tiktok.com/ZMabc/' }));
   const p = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
@@ -226,7 +227,7 @@ test('casar: brutos na bagunça vão pra ref certa; sem certeza, pergunta uma ve
   await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/BBB/' }));
   const b = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
   assert.notEqual(a.id, b.id, 'dois links seguidos = dois pedidos');
-  assert.match(ultimoTexto(), /ref anotada\.$/);
+  assert.equal(ultimaReacao(), '🎬');
   for (const f of ['IMG_1.MOV', 'IMG_2.MOV', 'IMG_3.MOV']) await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: f }));
   const soltos = await db.all(`SELECT * FROM patrick_pedidos WHERE status = 'solto' ORDER BY id`);
   assert.equal(soltos.length, 3);
@@ -251,7 +252,8 @@ test('casar: brutos na bagunça vão pra ref certa; sem certeza, pergunta uma ve
   assert.equal((await pedido(s1)).status, 'juntado');
   assert.equal((await pedido(s3)).status, 'solto');
   const msgTxt = ultimoTexto();
-  assert.match(msgTxt, new RegExp(`IMG_1\\.MOV → #${a.id}`));
+  assert.ok(reagiuEm(soltos[0].msg_ids[0], '🔗') && reagiuEm(soltos[1].msg_ids[0], '🔗'), 'achou a ref = 🔗 no bruto');
+  assert.doesNotMatch(msgTxt, /Achei a ref/);
   assert.match(msgTxt, /Não achei a ref de: IMG_3\.MOV/);
   // citar o bruto juntado acha o pedido certo, não o solto antigo
   assert.equal((await db.get(`SELECT id FROM patrick_pedidos WHERE msg_ids ? $1 AND status <> 'juntado' ORDER BY id DESC LIMIT 1`, [soltos[0].msg_ids[0]])).id, a.id);
@@ -276,7 +278,7 @@ test('casar: brutos na bagunça vão pra ref certa; sem certeza, pergunta uma ve
   await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/CCC/', cita: soltos[2].msg_ids[0] }));
   assert.equal((await pedido(s3)).status, 'juntado');
   assert.equal((await pedido(c.id)).status, 'novo');
-  assert.match(ultimoTexto(), new RegExp(`IMG_3\\.MOV → #${c.id}`));
+  assert.equal(ultimaReacao(), '🔗');
 });
 
 test('casar com erro do PC: devolve os brutos e avisa uma vez', async (t) => {
@@ -349,7 +351,7 @@ test('versão alternativa do PC: as duas prévias valem e o aprovado escolhe a v
   let q = await pedido(p.id);
   assert.equal(q.status, 'aprovado');
   assert.equal(q.versao_final, 1);
-  assert.match(ultimoTexto(), /aprovado \(versão 1\)/);
+  assert.equal(ultimaReacao(), '✅');
   const exp = await P.proximo('pc-a');
   assert.equal(exp.tarefa, 'exportar');
   assert.equal(exp.versao_final, 1);
@@ -370,7 +372,7 @@ test('versão alternativa do PC: as duas prévias valem e o aprovado escolhe a v
   q = await pedido(p3.id);
   assert.equal(q.status, 'aprovado');
   assert.equal(q.versao_final, 1, 'versão explícita: o final.mp4 pode estar sendo reescrito pela alternativa');
-  assert.match(ultimoTexto(), /alternativa não vai mais/);
+  assert.equal(ultimaReacao(), '✅');
   await assert.rejects(P.sinal(p3.id, 'pc-a', {}), /não está com este PC/, 'o PC que montava a alternativa para');
   await P.proximo('pc-a');
   await P.final(p3.id, 'pc-a', Buffer.from('final'));
@@ -476,11 +478,12 @@ test('áudio no grupo: a voz é transcrita e vale como texto (aprovado, ajuste, 
     assert.match(mime, /^audio\/ogg/);
     return ouvido;
   });
-  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, audio: true, cita: prev }));
+  const au = await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, audio: true, cita: prev }));
   let x = await pedido(p.id);
   assert.equal(x.status, 'ajustar');
   assert.equal(x.ajustes.at(-1).texto, ouvido);
-  assert.ok(enviados.some((e) => e.tipo === 'texto' && e.texto.startsWith(`🎤 Ouvi (#${p.id}): "tira o emoji`)), 'confirma o que ouviu');
+  assert.ok(reagiuEm(au, '👂') && reagiuEm(au, '✍️'), 'ouviu (👂) e anotou o ajuste (✍️), sem texto');
+  assert.ok(!enviados.some((e) => e.tipo === 'texto' && /Ouvi/.test(e.texto)));
   // aprovado por voz numa prévia nova
   await envelhece(p.id);
   assert.equal((await P.proximo('pc-a')).id, p.id);
