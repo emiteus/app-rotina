@@ -4,7 +4,9 @@
  *
  * GET  /api/patrick/proximo                    → { pedido } (null = nada a fazer); tarefa montar | exportar | casar
  * POST /api/patrick/liberar                    PC religou: o que estava com ele (montando/exportando/casando) volta pra fila na hora
- * POST /api/patrick/casar                      { resultados: [{ solto, pedido|null, motivo }], erro? }  brutos soltos → pedidos
+ * POST /api/patrick/casar                      { resultados: [{ solto, pedido|null, motivo }], lances?: [{ lance, patrick }], erro? }  brutos soltos → pedidos
+ * POST /api/patrick/lance                      { lance, patrick, fora? }  dois brutos sem ref → pedido de formato 'lance'
+ * POST /api/patrick/pedidos/:id/pronto         montagem feita fora da fila está na pasta: o PC manda a prévia
  * POST /api/patrick/pedidos/:id/sinal          { nota?, sessao? }  PC vivo (a cada minuto durante a montagem)
  * POST /api/patrick/pedidos/:id/erro           { nota }            não deu: avisa no grupo
  * POST /api/patrick/pedidos/:id/alternativa    { texto, legenda }  PC pede outra versão pro Mateus escolher (a anterior segue aprovável)
@@ -82,15 +84,19 @@ router.post('/pedidos/:id/reusar', express.json({ limit: '16kb' }), rota(async (
 // Aprovação dada fora do grupo: { versao? } (sem versão = a última prévia)
 router.post('/pedidos/:id/aprovar', express.json({ limit: '4kb' }), rota(async (req) => P.aprovarPc(Number(req.params.id), req.body || {})));
 
+// Formato lance à mão: { lance: <id do bruto>, patrick: <id do bruto>, fora?: true (montagem fora da fila, espera o /pronto) }
+router.post('/lance', express.json({ limit: '4kb' }), rota(async (req) => P.lancePc(req.body || {})));
+router.post('/pedidos/:id/pronto', rota(async (req) => P.pronto(Number(req.params.id))));
+
 // Reprocessa mensagens antigas do grupo (ex.: áudios de antes da transcrição): { ids: [msgId] }
 router.post('/reprocessar', express.json({ limit: '8kb' }), rota(async (req) => P.reprocessar(req.body?.ids)));
 
-router.post('/casar', express.json({ limit: '64kb' }), rota(async (req) => P.casar(req.device.id, req.body?.resultados, req.body?.erro)));
+router.post('/casar', express.json({ limit: '64kb' }), rota(async (req) => P.casar(req.device.id, req.body?.resultados, req.body?.erro, req.body?.lances)));
 
 router.post(
   '/pedidos/:id/previa',
   express.raw({ type: 'application/octet-stream', limit: '40mb' }),
-  rota(async (req) => P.previa(req.params.id, req.device.id, bytes(req), decodeURIComponent(String(req.get('x-arquivo') || ''))))
+  rota(async (req) => P.previa(req.params.id, req.device.id, bytes(req), decodeURIComponent(String(req.get('x-arquivo') || '')), decodeURIComponent(String(req.get('x-headline') || ''))))
 );
 
 router.post(

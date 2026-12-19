@@ -58,7 +58,7 @@ after(async () => {
 });
 
 let nMsg = 0;
-function msg({ de, texto, doc, video, audio, cita, grupo = GRUPO, fromMe = false }) {
+function msg({ de, texto, doc, video, audio, foto, cita, grupo = GRUPO, fromMe = false }) {
   const id = `M${++nMsg}`;
   const ctx = cita ? { contextInfo: { stanzaId: cita } } : {};
   let message;
@@ -73,6 +73,8 @@ function msg({ de, texto, doc, video, audio, cita, grupo = GRUPO, fromMe = false
         }
       }
     };
+  } else if (foto) {
+    message = { imageMessage: { url: 'https://mmg.whatsapp.net/i.enc', mimetype: 'image/jpeg', fileLength: '999', mediaKey: 'DDDD', caption: texto || undefined, ...ctx } };
   } else if (audio) {
     message = { audioMessage: { url: 'https://mmg.whatsapp.net/a.enc', mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: 5, mediaKey: 'CCCC', ...ctx } };
   } else if (video) {
@@ -245,7 +247,7 @@ test('casar: brutos na bagunça vão pra ref certa; sem certeza, pergunta uma ve
     { solto: s2, pedido: a.id, motivo: '2º take' },
     { solto: s3, pedido: null, motivo: 'não aparece a ref' }
   ]);
-  assert.deepEqual(r, { juntados: 2, sem_ref: 1 });
+  assert.deepEqual(r, { juntados: 2, sem_ref: 1, lances: [] });
   const pa = await pedido(a.id);
   assert.equal(pa.status, 'novo');
   assert.deepEqual(pa.midias.map((x) => x.fileName), ['IMG_1.MOV', 'IMG_2.MOV']);
@@ -500,6 +502,135 @@ test('áudio no grupo: a voz é transcrita e vale como texto (aprovado, ajuste, 
   await P.erro(p.id, 'pc-a', 'fim').catch(() => {});
 });
 
+const limpaFila = () => db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
+const ultimo = () => db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+
+test('lance: o casar forma o par sem ref, a prévia pergunta a headline, outra headline vira ajuste, aprovado entrega', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  await db.run(`UPDATE patrick_pedidos SET criado_em = criado_em - interval '2 days'`);
+  // sem nenhuma ref: um bruto só não chama o casar; com dois, chama
+  const mLance = await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, doc: 'IMG_LANCE.MP4' }));
+  const l = await ultimo();
+  await envelhece(l.id);
+  assert.equal(await P.proximo('pc-l'), null);
+  const mPat = await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, doc: 'IMG_PAT.MOV' }));
+  const pat = await ultimo();
+  await envelhece(pat.id);
+  const job = await P.proximo('pc-l');
+  assert.equal(job.tarefa, 'casar');
+  assert.deepEqual(job.soltos.map((x) => x.id).sort(), [l.id, pat.id].sort());
+  assert.equal(job.refs.length, 0);
+  const antes = enviados.length;
+  const r = await P.casar('pc-l', [], null, [{ lance: l.id, patrick: l.id }, { lance: l.id, patrick: pat.id }, { lance: pat.id, patrick: l.id }]);
+  assert.equal(r.juntados, 2);
+  assert.equal(r.sem_ref, 0);
+  assert.equal(r.lances.length, 1, 'par repetido ou consigo mesmo é ignorado');
+  assert.equal(enviados.length, antes, 'não pergunta a ref nem manda texto');
+  assert.ok(reagiuEm(mLance, '🔗') && reagiuEm(mPat, '🔗'));
+  const id = r.lances[0].id;
+  let p = await pedido(id);
+  assert.equal(p.status, 'novo');
+  assert.equal(p.formato, 'lance');
+  assert.deepEqual(p.midias.map((x) => [x.fileName, x.lado]), [['IMG_LANCE.MP4', 'lance'], ['IMG_PAT.MOV', 'patrick']]);
+  assert.equal((await pedido(l.id)).status, 'juntado');
+  await envelhece(id);
+  const m = await P.proximo('pc-l');
+  assert.equal(m.id, id);
+  assert.equal(m.formato, 'lance');
+  await P.previa(id, 'pc-l', Buffer.from('v1'), 'previa.mp4', 'QUE *GOLAÇO* FOI ESSE\n😱');
+  const leg = enviados.at(-1).opts.caption;
+  assert.match(leg, new RegExp(`^🎬 Prévia #${id}\\. Headline: \\*QUE GOLAÇO FOI ESSE 😱\\*\\. Responde`));
+  assert.ok(!leg.includes('\n'), 'uma linha só');
+  // outra headline = ajuste
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'ELE FEZ DE NOVO', cita: (await pedido(id)).previa_msg_id }));
+  p = await pedido(id);
+  assert.equal(p.status, 'ajustar');
+  assert.equal(p.ajustes.at(-1).texto, 'ELE FEZ DE NOVO');
+  await envelhece(id);
+  await P.proximo('pc-l');
+  await P.previa(id, 'pc-l', Buffer.from('v2'), 'previa.mp4', 'ELE FEZ DE NOVO');
+  assert.match(enviados.at(-1).opts.caption, /\(versão 2\)\. Headline: \*ELE FEZ DE NOVO\*/);
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'aprovado', cita: (await pedido(id)).previa_msg_id }));
+  assert.equal((await P.proximo('pc-l')).tarefa, 'exportar');
+  await P.final(id, 'pc-l', Buffer.from('final'));
+  assert.equal((await pedido(id)).status, 'entregue');
+});
+
+test('lance: bruto que chegou antes e ficou sem par é tentado de novo; foto solta não chama o casar nem vira pergunta', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/OUTRA/' }));
+  const ref = await ultimo();
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, doc: 'IMG_SO_LANCE.MP4' }));
+  const l = await ultimo();
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  assert.equal((await P.proximo('pc-l')).tarefa, 'casar');
+  await P.casar('pc-l', [{ solto: l.id, pedido: null }]);
+  assert.equal(await P.proximo('pc-l'), null, 'sozinho e já tentado: espera');
+  // foto com legenda ou respondendo algo continua sendo texto; sem legenda vira candidata, sem reação
+  const n0 = (await ultimo()).id;
+  const antes = reacoes.length;
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, foto: true, texto: 'olha isso' }));
+  assert.equal((await ultimo()).id, n0);
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, foto: true }));
+  const f = await ultimo();
+  assert.equal(f.status, 'solto');
+  assert.equal(f.midias[0].tipo, 'image');
+  assert.equal(reacoes.length, antes);
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  const job = await P.proximo('pc-l');
+  assert.deepEqual(job.soltos.map((x) => x.id).sort(), [l.id, f.id].sort(), 'o lance antigo vai junto');
+  const msgs = enviados.length;
+  const r = await P.casar('pc-l', [{ solto: l.id, pedido: null }, { solto: f.id, pedido: null }]);
+  assert.equal(r.sem_ref, 2);
+  assert.equal(enviados.length, msgs, 'foto não vira pergunta, e o lance já foi perguntado');
+  await limpaFila();
+  // só foto na fila não gasta Claude
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, foto: true }));
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  assert.equal(await P.proximo('pc-l'), null);
+  assert.ok(ref.id);
+});
+
+test('lance à mão: tira os brutos do pedido errado, espera a montagem de fora e sai pelo caminho normal', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/ERRADA/' }));
+  const ref = await ultimo();
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, doc: 'A.MP4' }));
+  const l = await ultimo();
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, doc: 'B.MOV' }));
+  const pat = await ultimo();
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  await P.proximo('pc-l');
+  await P.casar('pc-l', [{ solto: l.id, pedido: ref.id }, { solto: pat.id, pedido: ref.id }]);
+  assert.equal((await pedido(ref.id)).status, 'novo');
+  await assert.rejects(P.lancePc({ lance: l.id, patrick: l.id }), /preciso dos ids/);
+  await assert.rejects(P.lancePc({ lance: ref.id, patrick: pat.id }), /só bruto solto ou juntado/);
+  const r = await P.lancePc({ lance: l.id, patrick: pat.id, fora: true });
+  assert.deepEqual(r.saiu_de, [ref.id]);
+  const q = await pedido(ref.id);
+  assert.equal(q.status, 'coletando', 'a ref volta a esperar bruto');
+  assert.equal(q.midias.length, 0);
+  assert.equal(q.msg_ids.length, 1, 'fica só a mensagem do link');
+  assert.equal(q.ref_url, 'https://www.instagram.com/reel/ERRADA/');
+  let p = await pedido(r.id);
+  assert.equal(p.status, 'coletando');
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  assert.equal(await P.proximo('pc-l'), null, 'montagem de fora: a fila não pega');
+  await P.pronto(r.id);
+  assert.equal((await P.proximo('pc-l')).id, r.id, 'pega na hora');
+  await assert.rejects(P.pronto(r.id), /só pedido com bruto/);
+  await P.previa(r.id, 'pc-l', Buffer.from('v1'), 'p.mp4', 'TESTE');
+  // brutos de pedido que já tem prévia não saem mais
+  await assert.rejects(P.lancePc({ lance: l.id, patrick: pat.id }), /já estão no #/);
+  // responder o próprio bruto acha o pedido do lance
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'aprovado', cita: pat.msg_ids[0] }));
+  p = await pedido(r.id);
+  assert.equal(p.status, 'aprovado');
+});
+
 test('leitura pura: aprovação, links e mídia', (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   const { aprova, linksDe, midiaDe } = P._puro;
@@ -551,6 +682,10 @@ test('rotas: token de aparelho, fila e upload da prévia em bytes', async (t) =>
   assert.equal(r.status, 409, 'final só depois de aprovado');
   r = await fetch(`${base}/pedidos`, { headers: h('jdv_pc') });
   assert.equal((await r.json()).pedidos[0].id, p.id);
+  r = await fetch(`${base}/lance`, { method: 'POST', headers: { ...h('jdv_pc'), 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(r.status, 400);
+  r = await fetch(`${base}/pedidos/${p.id}/pronto`, { method: 'POST', headers: h('jdv_pc') });
+  assert.equal(r.status, 409, 'já tem prévia');
   r = await fetch(`${base}/config`, { headers: h('jdv_pc') });
   assert.equal((await r.json()).config.grupo, GRUPO);
 });
