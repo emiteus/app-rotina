@@ -631,6 +631,38 @@ test('lance à mão: tira os brutos do pedido errado, espera a montagem de fora 
   assert.equal(p.status, 'aprovado');
 });
 
+test('lance fura a fila: par casado em 25 s, montagem sem espera e na frente dos outros', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/NAFRENTE/' }));
+  const ref = await ultimo();
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'N.MOV', cita: ref.msg_ids[0] }));
+  const ids = [];
+  for (const f of ['L.MP4', 'P.MOV']) {
+    await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, doc: f }));
+    ids.push((await ultimo()).id);
+  }
+  for (const id of ids) await envelhece(id, 10);
+  assert.equal(await P.proximo('pc-l'), null, '10 s: ainda pode chegar mais coisa');
+  for (const id of ids) await envelhece(id, 30);
+  await envelhece(ref.id, 600); // já podia montar
+  const job = await P.proximo('pc-l');
+  assert.equal(job.tarefa, 'casar', '2 brutos novos: 25 s bastam');
+  const id = (await P.casar('pc-l', [], null, [{ lance: ids[0], patrick: ids[1] }])).lances[0].id;
+  assert.equal((await P.proximo('pc-l')).id, id, 'acabou de ser criado e passa na frente do mais antigo');
+  await P.previa(id, 'pc-l', Buffer.from('v1'), 'p.mp4', 'A');
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'OUTRA', cita: (await pedido(id)).previa_msg_id }));
+  await envelhece(id, 12);
+  assert.equal((await P.proximo('pc-l')).id, id, 'ajuste de lance também');
+  await P.previa(id, 'pc-l', Buffer.from('v2'), 'p.mp4', 'B');
+  assert.equal((await P.proximo('pc-l')).id, ref.id, 'depois segue a fila');
+  // 3 brutos novos: é lote do Patrick, espera os 2 min
+  await limpaFila();
+  for (const f of ['1.MOV', '2.MOV', '3.MOV']) await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: f }));
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '30 seconds' WHERE status = 'solto'`);
+  assert.equal(await P.proximo('pc-l'), null);
+});
+
 test('leitura pura: aprovação, links e mídia', (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   const { aprova, linksDe, midiaDe } = P._puro;
