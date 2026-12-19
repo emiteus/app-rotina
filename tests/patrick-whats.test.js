@@ -663,6 +663,30 @@ test('lance fura a fila: par casado em 25 s, montagem sem espera e na frente dos
   assert.equal(await P.proximo('pc-l'), null);
 });
 
+test('cancelar pelo PC: encerra calado, e responder a prévia depois não faz nada', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  const ids = [];
+  for (const f of ['CL.MP4', 'CP.MOV']) {
+    await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, doc: f }));
+    ids.push((await ultimo()).id);
+  }
+  const { id } = await P.lancePc({ lance: ids[0], patrick: ids[1] });
+  await P.proximo('pc-l');
+  await P.previa(id, 'pc-l', Buffer.from('v1'), 'p.mp4', 'X');
+  const previa = (await pedido(id)).previa_msg_id;
+  const [msgs, reac] = [enviados.length, reacoes.length];
+  assert.deepEqual(await P.cancelarPc(id, { motivo: 'feito à mão' }), { ok: true, era: 'previa' });
+  for (const texto of ['aprovado', 'OUTRA HEADLINE']) await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto, cita: previa }));
+  const p = await pedido(id);
+  assert.equal(p.status, 'cancelado');
+  assert.equal(p.nota, 'feito à mão');
+  assert.equal(p.ajustes.length, 0);
+  assert.deepEqual([enviados.length, reacoes.length], [msgs, reac], 'nada no grupo');
+  assert.equal(await P.proximo('pc-l'), null);
+  await assert.rejects(P.cancelarPc(ids[0]), /está juntado/);
+});
+
 test('leitura pura: aprovação, links e mídia', (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   const { aprova, linksDe, midiaDe } = P._puro;

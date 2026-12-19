@@ -7,6 +7,7 @@
  * POST /api/patrick/casar                      { resultados: [{ solto, pedido|null, motivo }], lances?: [{ lance, patrick }], erro? }  brutos soltos → pedidos
  * POST /api/patrick/lance                      { lance, patrick, fora? }  dois brutos sem ref → pedido de formato 'lance'
  * POST /api/patrick/pedidos/:id/pronto         montagem feita fora da fila está na pasta: o PC manda a prévia
+ * POST /api/patrick/pedidos/:id/cancelar       { motivo? }  encerra sem falar no grupo
  * POST /api/patrick/pedidos/:id/sinal          { nota?, sessao? }  PC vivo (a cada minuto durante a montagem)
  * POST /api/patrick/pedidos/:id/erro           { nota }            não deu: avisa no grupo
  * POST /api/patrick/pedidos/:id/alternativa    { texto, legenda }  PC pede outra versão pro Mateus escolher (a anterior segue aprovável)
@@ -87,6 +88,9 @@ router.post('/pedidos/:id/aprovar', express.json({ limit: '4kb' }), rota(async (
 // Formato lance à mão: { lance: <id do bruto>, patrick: <id do bruto>, fora?: true (montagem fora da fila, espera o /pronto) }
 router.post('/lance', express.json({ limit: '4kb' }), rota(async (req) => P.lancePc(req.body || {})));
 router.post('/pedidos/:id/pronto', rota(async (req) => P.pronto(Number(req.params.id))));
+
+// Encerra sem falar no grupo: { motivo? }
+router.post('/pedidos/:id/cancelar', express.json({ limit: '4kb' }), rota(async (req) => P.cancelarPc(Number(req.params.id), req.body || {})));
 
 // Reprocessa mensagens antigas do grupo (ex.: áudios de antes da transcrição): { ids: [msgId] }
 router.post('/reprocessar', express.json({ limit: '8kb' }), rota(async (req) => P.reprocessar(req.body?.ids)));
