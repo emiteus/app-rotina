@@ -8,6 +8,7 @@
  * POST /api/patrick/lance                      { lance, patrick, fora? }  dois brutos sem ref → pedido de formato 'lance'
  * POST /api/patrick/pedidos/:id/pronto         montagem feita fora da fila está na pasta: o PC manda a prévia
  * POST /api/patrick/pedidos/:id/cancelar       { motivo? }  encerra sem falar no grupo
+ * POST /api/patrick/pedidos/:id/soltar         { arquivos, motivo? }  bruto que não é deste vídeo volta a ficar solto
  * POST /api/patrick/pedidos/:id/sinal          { nota?, sessao? }  PC vivo (a cada minuto durante a montagem)
  * POST /api/patrick/pedidos/:id/erro           { nota }            não deu: avisa no grupo
  * POST /api/patrick/pedidos/:id/alternativa    { texto, legenda }  PC pede outra versão pro Mateus escolher (a anterior segue aprovável)
@@ -88,6 +89,9 @@ router.post('/pedidos/:id/aprovar', express.json({ limit: '4kb' }), rota(async (
 // Formato lance à mão: { lance: <id do bruto>, patrick: <id do bruto>, fora?: true (montagem fora da fila, espera o /pronto) }
 router.post('/lance', express.json({ limit: '4kb' }), rota(async (req) => P.lancePc(req.body || {})));
 router.post('/pedidos/:id/pronto', rota(async (req) => P.pronto(Number(req.params.id))));
+
+// Bruto que a montagem viu que é de outro vídeo: { arquivos: [nomes], motivo? }
+router.post('/pedidos/:id/soltar', express.json({ limit: '4kb' }), rota(async (req) => P.soltarBruto(Number(req.params.id), req.device.id, req.body || {})));
 
 // Encerra sem falar no grupo: { motivo? }
 router.post('/pedidos/:id/cancelar', express.json({ limit: '4kb' }), rota(async (req) => P.cancelarPc(Number(req.params.id), req.body || {})));

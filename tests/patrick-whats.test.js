@@ -797,6 +797,39 @@ test('✅ com versão alternativa na fila: vale a prévia reagida, e desfazer de
   assert.match(enviados.at(-1).opts.caption, /\(versão 2, alternativa\): outro corte\n✅ na que preferir/);
 });
 
+test('bruto de outro vídeo volta pra fila e casa com a ref que chega depois; ref antiga e link repetido no casar', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  await db.run(`UPDATE patrick_pedidos SET criado_em = criado_em - interval '30 days'`);
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/CERTA/' }));
+  const ref = await ultimo();
+  for (let i = 0; i < 14; i++) await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: `https://www.instagram.com/reel/R${i}/?igsh=1` }));
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reels/R3/?igsh=2' }));
+  const ids = [];
+  for (const f of ['BOM.MOV', 'OUTRO.MOV', 'TRES.MOV']) {
+    await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: f }));
+    ids.push((await ultimo()).id);
+  }
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  const job = await P.proximo('pc-s');
+  assert.equal(job.refs.length, 15, '14 + a antiga, com o link repetido contando uma vez');
+  assert.ok(job.refs.some((r) => r.id === ref.id));
+  await P.casar('pc-s', ids.map((solto) => ({ solto, pedido: ref.id })));
+  await envelhece(ref.id);
+  await P.proximo('pc-s');
+  await assert.rejects(P.soltarBruto(ref.id, 'pc-s', { arquivos: ['NADA.MOV'] }), /nenhum bruto/);
+  await assert.rejects(P.soltarBruto(ref.id, 'pc-s', { arquivos: ['BOM.MOV', 'OUTRO.MOV', 'TRES.MOV'] }), /sem bruto/);
+  assert.deepEqual(await P.soltarBruto(ref.id, 'pc-s', { arquivos: ['OUTRO.MOV'], motivo: 'mostra outro reel' }), { soltos: ['OUTRO.MOV'] });
+  assert.match(ultimoTexto(), new RegExp(`OUTRO\\.MOV não é do #${ref.id}`));
+  assert.deepEqual((await pedido(ref.id)).midias.map((x) => x.fileName), ['BOM.MOV', 'TRES.MOV']);
+  const o = await pedido(ids[1]);
+  assert.equal(o.status, 'solto');
+  await P.previa(ref.id, 'pc-s', Buffer.from('v'), 'p.mp4');
+  assert.equal(await P.proximo('pc-s'), null, 'sem ref nova não tenta de novo');
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/CHEGOU/', cita: o.msg_ids[0] }));
+  assert.equal((await pedido(ids[1])).status, 'novo', 'responder o bruto com o link resolve');
+});
+
 test('leitura pura: aprovação, links e mídia', (t) => {
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   const { aprova, linksDe, midiaDe } = P._puro;
