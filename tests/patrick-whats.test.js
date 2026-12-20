@@ -87,6 +87,23 @@ function msg({ de, texto, doc, video, audio, foto, cita, grupo = GRUPO, fromMe =
   return { id, body: { event: 'messages.upsert', data: { key: { id, remoteJid: grupo, fromMe, participant: de }, message } } };
 }
 
+/** Reação como a Evolution manda: messages.upsert com reactionMessage; tirar a reação = sem text. */
+function reacao({ de, alvo, emoji, fromMe = false, horas = 0 }) {
+  const id = `R${++nMsg}`;
+  return {
+    id,
+    body: {
+      event: 'messages.upsert',
+      data: {
+        key: { id, remoteJid: GRUPO, fromMe, participant: '999@lid', participantAlt: `${de}@s.whatsapp.net` },
+        messageType: 'reactionMessage',
+        messageTimestamp: Math.floor(Date.now() / 1000) - horas * 3600,
+        message: { reactionMessage: { key: { id: alvo, fromMe: true, remoteJid: GRUPO }, ...(emoji ? { text: emoji } : {}) } }
+      }
+    }
+  };
+}
+
 async function manda(m) {
   await P.onWebhook(m.body);
   return m.id;
@@ -137,7 +154,7 @@ test('fluxo completo: link → bruto → prévia → ajuste → aprovado → fin
   assert.equal(prev.tipo, 'midia');
   assert.equal(prev.para, GRUPO);
   assert.equal(prev.opts.mediatype, 'video');
-  assert.match(prev.opts.caption, /Prévia #\d+/);
+  assert.match(prev.opts.caption, /^🎬 Prévia #\d+ · ✅ aprova · responde com o ajuste$/);
   p = await pedido(p.id);
   const previaId = p.previa_msg_id;
   assert.ok(previaId);
@@ -540,7 +557,7 @@ test('lance: o casar forma o par sem ref, a prévia pergunta a headline, outra h
   assert.equal(m.formato, 'lance');
   await P.previa(id, 'pc-l', Buffer.from('v1'), 'previa.mp4', 'QUE *GOLAÇO* FOI ESSE\n😱');
   const leg = enviados.at(-1).opts.caption;
-  assert.match(leg, new RegExp(`^🎬 Prévia #${id}\\. Headline: \\*QUE GOLAÇO FOI ESSE 😱\\*\\. Responde`));
+  assert.match(leg, new RegExp(`^🎬 Prévia #${id} · Headline: \\*QUE GOLAÇO FOI ESSE 😱\\*\\. Vale ou quer outra\\? ✅ aprova`));
   assert.ok(!leg.includes('\n'), 'uma linha só');
   // outra headline = ajuste
   await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'ELE FEZ DE NOVO', cita: (await pedido(id)).previa_msg_id }));
@@ -550,7 +567,7 @@ test('lance: o casar forma o par sem ref, a prévia pergunta a headline, outra h
   await envelhece(id);
   await P.proximo('pc-l');
   await P.previa(id, 'pc-l', Buffer.from('v2'), 'previa.mp4', 'ELE FEZ DE NOVO');
-  assert.match(enviados.at(-1).opts.caption, /\(versão 2\)\. Headline: \*ELE FEZ DE NOVO\*/);
+  assert.match(enviados.at(-1).opts.caption, /\(versão 2\) · Headline: \*ELE FEZ DE NOVO\*/);
   await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'aprovado', cita: (await pedido(id)).previa_msg_id }));
   assert.equal((await P.proximo('pc-l')).tarefa, 'exportar');
   await P.final(id, 'pc-l', Buffer.from('final'));
@@ -685,6 +702,99 @@ test('cancelar pelo PC: encerra calado, e responder a prévia depois não faz na
   assert.deepEqual([enviados.length, reacoes.length], [msgs, reac], 'nada no grupo');
   assert.equal(await P.proximo('pc-l'), null);
   await assert.rejects(P.cancelarPc(ids[0]), /está juntado/);
+});
+
+test('✅ na prévia aprova: só do Mateus, na versão reagida, uma vez só, e tirar a reação desfaz', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/REACAO/' }));
+  const { id } = await ultimo();
+  await manda(msg({ de: `${PATRICK}@s.whatsapp.net`, doc: 'R.MOV', cita: (await pedido(id)).msg_ids[0] }));
+  const monta = async (n) => {
+    await envelhece(id);
+    assert.equal((await P.proximo('pc-r')).id, id);
+    await P.previa(id, 'pc-r', Buffer.from(`v${n}`), 'p.mp4');
+    return (await pedido(id)).previa_msg_id;
+  };
+  const st = async () => { const p = await pedido(id); return [p.status, p.versao_final]; };
+  const v1 = await monta(1);
+  const mudo = [enviados.length, reacoes.length];
+  // não contam: Patrick, estranho, o próprio Jarvis, outro emoji, reação velha reenviada, ✅ em outra mensagem
+  await manda(reacao({ de: PATRICK, alvo: v1, emoji: '✅' }));
+  await manda(reacao({ de: '5511888880000', alvo: v1, emoji: '✅' }));
+  await manda(reacao({ de: MATEUS, alvo: v1, emoji: '✅', fromMe: true }));
+  for (const e of ['❤️', '👍', '😂']) await manda(reacao({ de: MATEUS, alvo: v1, emoji: e }));
+  await manda(reacao({ de: MATEUS, alvo: v1, emoji: '✅', horas: 30 }));
+  await manda(reacao({ de: MATEUS, alvo: (await pedido(id)).msg_ids[0], emoji: '✅' }));
+  await manda(reacao({ de: MATEUS, alvo: v1 })); // tirou uma reação que não aprovava nada
+  assert.deepEqual(await st(), ['previa', null]);
+  // ✅ aprova; tirar antes de o PC pegar desfaz; ☑️ e ✔️ também valem
+  for (const e of ['✅', '☑️', '✔️', '✔']) {
+    await manda(reacao({ de: MATEUS, alvo: v1, emoji: e }));
+    assert.deepEqual(await st(), ['aprovado', null], e);
+    await manda(reacao({ de: MATEUS, alvo: v1, emoji: '❤️' }));
+    assert.deepEqual(await st(), ['aprovado', null], 'outro emoji não desfaz');
+    await manda(reacao({ de: MATEUS, alvo: v1 }));
+    assert.deepEqual(await st(), ['previa', null], 'desfez');
+  }
+  assert.deepEqual([enviados.length, reacoes.length], mudo, 'nada no grupo');
+  // ajuste → v2; ✅ na v1 manda a v1
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'corta o começo', cita: v1 }));
+  const v2 = await monta(2);
+  await manda(reacao({ de: MATEUS, alvo: v1, emoji: '✅' }));
+  assert.deepEqual(await st(), ['aprovado', 1]);
+  await manda(reacao({ de: MATEUS, alvo: v2 })); // tirar da outra prévia não desfaz
+  assert.deepEqual(await st(), ['aprovado', 1]);
+  await manda(reacao({ de: MATEUS, alvo: v1 }));
+  // aprovado por texto: tirar reação não desfaz
+  await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'aprovado', cita: v2 }));
+  await manda(reacao({ de: MATEUS, alvo: v2, emoji: '✅' }));
+  await manda(reacao({ de: MATEUS, alvo: v2 }));
+  assert.deepEqual(await st(), ['aprovado', null]);
+  await db.run(`UPDATE patrick_pedidos SET status = 'previa' WHERE id = $1`, [id]);
+  // exportação começou: tirar não desfaz; reagir de novo não manda outro final
+  await manda(reacao({ de: MATEUS, alvo: v2, emoji: '✅' }));
+  assert.equal((await P.proximo('pc-r')).tarefa, 'exportar');
+  await manda(reacao({ de: MATEUS, alvo: v2 }));
+  await manda(reacao({ de: MATEUS, alvo: v2, emoji: '✅' }));
+  assert.equal((await st())[0], 'exportando');
+  await P.final(id, 'pc-r', Buffer.from('final'));
+  for (const alvo of [v2, v1]) {
+    await manda(reacao({ de: MATEUS, alvo }));
+    await manda(reacao({ de: MATEUS, alvo, emoji: '✅' }));
+  }
+  assert.equal((await st())[0], 'entregue');
+  assert.equal(await P.proximo('pc-r'), null, 'não exporta de novo');
+});
+
+test('✅ com versão alternativa na fila: vale a prévia reagida, e desfazer devolve a alternativa pra fila', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  const ids = [];
+  for (const f of ['RL.MP4', 'RP.MOV']) {
+    await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, doc: f }));
+    ids.push((await ultimo()).id);
+  }
+  const { id } = await P.lancePc({ lance: ids[0], patrick: ids[1] });
+  await P.proximo('pc-r');
+  await P.previa(id, 'pc-r', Buffer.from('v1'), 'p.mp4', 'A');
+  const v1 = (await pedido(id)).previa_msg_id;
+  await P.alternativa(id, { texto: 'outro corte' });
+  await envelhece(id);
+  await P.proximo('pc-r');
+  assert.equal((await pedido(id)).status, 'montando');
+  await manda(reacao({ de: MATEUS, alvo: v1, emoji: '✅' }));
+  let p = await pedido(id);
+  assert.deepEqual([p.status, p.versao_final, p.formato], ['aprovado', 1, 'lance']);
+  await manda(reacao({ de: MATEUS, alvo: v1 }));
+  p = await pedido(id);
+  assert.equal(p.status, 'ajustar');
+  await envelhece(id);
+  const job = await P.proximo('pc-r');
+  assert.equal(job.tarefa, 'montar');
+  assert.equal(job.ajustes.slice(job.ajustes_novos_desde).length, 1, 'a alternativa continua nova');
+  await P.previa(id, 'pc-r', Buffer.from('v2'), 'p.mp4', 'A');
+  assert.match(enviados.at(-1).opts.caption, /\(versão 2, alternativa\): outro corte\n✅ na que preferir/);
 });
 
 test('leitura pura: aprovação, links e mídia', (t) => {
