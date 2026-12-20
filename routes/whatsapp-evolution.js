@@ -342,6 +342,8 @@ router.post('/evolution', async (req, res) => {
     require('../lib/patrick-whats').onWebhook(req.body || {});
     // Grupo dos vídeos do Yuca (lib/yuca-whats.js): mesma coisa, outro grupo.
     require('../lib/yuca-whats').onWebhook(req.body || {});
+    // Grupo dos cortes da Isa (lib/isa-whats.js): aprovação por reação ✅.
+    require('../lib/isa-whats').onWebhook(req.body || {});
     const msgs = parseEvolutionPayload(req.body || {});
     for (const m of msgs) {
       if (m.fromMe || m.isGroup) continue;
