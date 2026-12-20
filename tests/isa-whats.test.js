@@ -110,3 +110,15 @@ test('resposta com texto ou voz vira ajuste; prévia nova zera e a antiga não v
   await manda({ conversation: 'bom dia' });
   assert.equal((await corte(c.id)).ajustes.length, 2, 'conversa solta é ignorada');
 });
+
+test('final vai como arquivo, sem legenda, e não muda o status', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  const c = await novo('d');
+  await reage(c.msg_id, '✅');
+  await I.final({ pasta: 'd', titulo: 'Careca: não brocha?' }, Buffer.from('mp4'));
+  const e = enviados.at(-1);
+  assert.equal(e.para, GRUPO);
+  assert.deepEqual(e.opts, { mediatype: 'document', mime: 'video/mp4', fileName: 'Careca  não brocha.mp4', caption: '' });
+  assert.equal((await corte(c.id)).status, 'aprovado');
+  await assert.rejects(I.final({ titulo: '' }, Buffer.from('mp4')), /título/);
+});
