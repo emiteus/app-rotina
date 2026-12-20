@@ -58,7 +58,7 @@ after(async () => {
 });
 
 let nMsg = 0;
-function msg({ de, texto, doc, video, audio, foto, cita, grupo = GRUPO, fromMe = false }) {
+function msg({ de, texto, doc, sha, video, audio, foto, cita, grupo = GRUPO, fromMe = false }) {
   const id = `M${++nMsg}`;
   const ctx = cita ? { contextInfo: { stanzaId: cita } } : {};
   let message;
@@ -68,7 +68,7 @@ function msg({ de, texto, doc, video, audio, foto, cita, grupo = GRUPO, fromMe =
         message: {
           documentMessage: {
             url: 'https://mmg.whatsapp.net/x.enc', mimetype: 'video/quicktime', fileName: doc, fileLength: { low: 52428800, high: 0 },
-            mediaKey: 'AAAA', jpegThumbnail: 'xxxxxxxx', caption: texto || undefined, ...ctx
+            mediaKey: 'AAAA', ...(sha ? { fileSha256: sha } : {}), jpegThumbnail: 'xxxxxxxx', caption: texto || undefined, ...ctx
           }
         }
       }
@@ -828,6 +828,87 @@ test('bruto de outro vídeo volta pra fila e casa com a ref que chega depois; re
   assert.equal(await P.proximo('pc-s'), null, 'sem ref nova não tenta de novo');
   await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/CHEGOU/', cita: o.msg_ids[0] }));
   assert.equal((await pedido(ids[1])).status, 'novo', 'responder o bruto com o link resolve');
+});
+
+test('♻️ bruto repetido não entra no casar, e link repetido não abre outro pedido', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  const P1 = `${PATRICK}@s.whatsapp.net`;
+  const M1 = `${MATEUS}@s.whatsapp.net`;
+  const total = async () => (await db.get('SELECT count(*)::int AS n FROM patrick_pedidos')).n;
+  const url = 'https://www.instagram.com/reel/REPETE/';
+  await manda(msg({ de: M1, texto: `${url}?igsh=a` }));
+  const ref = await ultimo();
+  await manda(msg({ de: P1, doc: 'X1.MOV', sha: 'sha-x1' }));
+  const x1 = await ultimo();
+  let n = await total();
+  const mudo = enviados.length;
+  // ainda solto, com outro nome: mesmo conteúdo
+  let id = await manda(msg({ de: M1, doc: 'renomeado.MOV', sha: 'sha-x1' }));
+  assert.ok(reagiuEm(id, '♻️'));
+  assert.equal(await total(), n);
+  // mesmo nome e tamanho, conteúdo diferente: é outro bruto
+  await manda(msg({ de: P1, doc: 'X1.MOV', sha: 'sha-outro' }));
+  assert.equal(await total(), n + 1);
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE id = $1`, [(await ultimo()).id]);
+  // link repetido, com ref ainda aberta
+  id = await manda(msg({ de: M1, texto: 'https://www.instagram.com/reels/REPETE/?igsh=b' }));
+  assert.ok(reagiuEm(id, '♻️'));
+  assert.equal(await total(), n + 1);
+  // respondendo esse link repetido com um bruto novo: entra no pedido aberto
+  await manda(msg({ de: P1, doc: 'X2.MOV', sha: 'sha-x2', cita: id }));
+  assert.equal((await pedido(ref.id)).midias.length, 1);
+  // já entregue: reenvio continua barrado, respondendo ou não
+  await envelhece(ref.id);
+  await db.run(`UPDATE patrick_pedidos SET status = 'entregue' WHERE id = $1`, [ref.id]);
+  n = await total();
+  id = await manda(msg({ de: M1, doc: 'X2.MOV', sha: 'sha-x2' }));
+  assert.ok(reagiuEm(id, '♻️'));
+  id = await manda(msg({ de: M1, doc: 'X2.MOV', sha: 'sha-x2', cita: ref.msg_ids[0] }));
+  assert.ok(reagiuEm(id, '♻️'));
+  assert.equal((await pedido(ref.id)).ajustes.length, 0, 'não vira "bruto novo"');
+  assert.equal(await total(), n);
+  // o mesmo bruto respondendo OUTRA ref vale
+  await manda(msg({ de: M1, texto: 'https://www.instagram.com/reel/OUTRAREF/' }));
+  const outra = await ultimo();
+  await manda(msg({ de: M1, doc: 'X2.MOV', sha: 'sha-x2', cita: outra.msg_ids[0] }));
+  assert.equal((await pedido(outra.id)).status, 'novo');
+  // cancelado não conta: mandar de novo é querer fazer
+  await P.cancelarPc(x1.id);
+  await manda(msg({ de: P1, doc: 'X1.MOV', sha: 'sha-x1' }));
+  assert.equal((await ultimo()).status, 'solto');
+  assert.equal(enviados.length, mudo, 'nenhum texto no grupo');
+});
+
+test('♻️ repetido visto pelo PC (comprimido), e bruto respondendo ref encerrada não some', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  const M1 = `${MATEUS}@s.whatsapp.net`;
+  await manda(msg({ de: M1, texto: 'https://www.instagram.com/reel/GEMEA/?a=1' }));
+  const velha = await ultimo();
+  await P.cancelarPc(velha.id);
+  await manda(msg({ de: M1, texto: 'https://www.instagram.com/reel/GEMEA/?a=2' }));
+  const nova = await ultimo();
+  assert.notEqual(nova.id, velha.id);
+  await manda(msg({ de: M1, doc: 'G.MOV', sha: 'sha-g', cita: velha.msg_ids[0] }));
+  assert.equal((await pedido(nova.id)).status, 'novo', 'foi pra gêmea aberta');
+  await P.cancelarPc(nova.id);
+  await manda(msg({ de: M1, doc: 'H.MOV', sha: 'sha-h', cita: velha.msg_ids[0] }));
+  assert.equal((await pedido(velha.id)).status, 'novo', 'sem gêmea: reabre');
+  await limpaFila();
+  await manda(msg({ de: M1, texto: 'https://www.instagram.com/reel/QUALQUER/' }));
+  const i1 = await manda(msg({ de: M1, doc: 'comprimido.mp4', sha: 'sha-c' }));
+  const s = await ultimo();
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  const job = await P.proximo('pc-x');
+  assert.ok(job.cancelados.includes(velha.id));
+  const mudo = enviados.length;
+  const r = await P.casar('pc-x', [{ solto: s.id, pedido: null, repetido: '#12' }]);
+  assert.deepEqual([r.repetidos, r.sem_ref, r.juntados], [1, 0, 0]);
+  const p = await pedido(s.id);
+  assert.deepEqual([p.status, p.nota], ['cancelado', 'repetido do #12']);
+  assert.ok(reagiuEm(i1, '♻️'));
+  assert.equal(enviados.length, mudo);
 });
 
 test('leitura pura: aprovação, links e mídia', (t) => {
