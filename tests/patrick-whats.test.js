@@ -1037,3 +1037,34 @@ test('pedir o bruto: responde a mensagem do bruto com um ponto e não mexe no pe
   await P.final(p0.id, 'pc-b', Buffer.from('final'), '23-12 Natal.mp4');
   assert.equal(enviados.at(-1).opts.fileName, '23-12 Natal.mp4');
 });
+
+test('quantos vídeos faltam: responde com a lista e não mexe em pedido nenhum', async (t) => {
+  const { perguntaFalta, textoFalta } = P._puro;
+  for (const x of ['quantos vídeos faltam pra terminar?', 'Jarvis, quantos faltam', 'quantos vídeos ainda tão faltando', 'falta quantos vídeos?', 'quais faltam?',
+    'o que falta?', 'E aí, quanto falta pra acabar', 'status', 'fila?']) assert.equal(perguntaFalta(x), true, x);
+  for (const x of ['ainda ta faltando videos do patrick', 'faltou o emoji no fim', 'aprovado', 'SÓ FALTAM 11 GOLS PRO ROBOZÃO', 'manda o bruto', 'tira o texto da fila de cima'])
+    assert.equal(perguntaFalta(x), false, x);
+  assert.equal(textoFalta([]), '🎬 *Não falta nenhum vídeo* pra eu fazer');
+  assert.equal(
+    textoFalta([{ id: 47, status: 'coletando' }, { id: 118, status: 'previa' }, { id: 129, status: 'montando' }, { id: 130, status: 'previa' }, { id: 134, status: 'ajustar' }, { id: 145, status: 'solto' }]),
+    '🎬 *Faltam 2 vídeos* pra eu terminar\n• Montando agora: #129\n• Com ajuste na fila: #134\n👀 2 prévias esperando o ✅: #118, #130\n🎥 Ref sem bruto: #47\n❓ 1 bruto ainda sem ref'
+  );
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  const M = `${MATEUS}@s.whatsapp.net`;
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado')`);
+  const link = await manda(msg({ de: M, texto: 'https://www.instagram.com/reel/FALTAM/' }));
+  const p0 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: PATRICK_LID, doc: 'IMG_F.MOV', cita: link }));
+  await manda(msg({ de: M, texto: 'quantos vídeos faltam pra terminar?' }));
+  assert.equal(ultimoTexto(), `🎬 *Falta 1 vídeo* pra eu terminar\n• Na fila: #${p0.id}`);
+  assert.equal((await pedido(p0.id)).textos.length, 0, 'a pergunta não vira recado do pedido');
+  P._setTranscrever(async () => 'Quantos vídeos faltam?');
+  const n = enviados.length;
+  await manda(msg({ de: M, audio: true }));
+  assert.equal(enviados.length, n + 1, 'por áudio também');
+  await envelhece(p0.id);
+  await P.proximo('pc-f');
+  await P.previa(p0.id, 'pc-f', Buffer.from('mp4'));
+  await manda(msg({ de: M, texto: 'quantos segundos faltam aqui?', cita: (await pedido(p0.id)).previa_msg_id }));
+  assert.equal((await pedido(p0.id)).ajustes.length, 1, 'sobre aquele vídeo continua ajuste');
+});
