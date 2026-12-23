@@ -110,7 +110,7 @@ router.post(
 router.post(
   '/pedidos/:id/final',
   express.raw({ type: 'application/octet-stream', limit: '95mb' }),
-  rota(async (req) => P.final(req.params.id, req.device.id, bytes(req)))
+  rota(async (req) => P.final(req.params.id, req.device.id, bytes(req), decodeURIComponent(String(req.get('x-arquivo') || ''))))
 );
 
 router.get('/pedidos/:id/midia/:n', rota(async (req, res) => {

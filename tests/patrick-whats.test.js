@@ -15,6 +15,8 @@ let banco = null;
 let P = null;
 let db = null;
 const enviados = []; // { tipo, para, texto?, opts? }
+const citacoes = []; // corpo do sendText que responde uma mensagem
+const guardadas = new Set(); // mensagens que a Evolution ainda tem
 const reacoes = []; // corpo do sendReaction
 let seq = 0;
 
@@ -42,6 +44,15 @@ before(async () => {
     if (String(url).startsWith('http://evo.teste/message/sendReaction/')) {
       reacoes.push(JSON.parse(opts.body));
       return new Response('{}', { status: 201, headers: { 'content-type': 'application/json' } });
+    }
+    if (String(url).startsWith('http://evo.teste/message/sendText/')) {
+      citacoes.push(JSON.parse(opts.body));
+      return new Response(JSON.stringify({ key: { id: `BOTC${++seq}` } }), { status: 201, headers: { 'content-type': 'application/json' } });
+    }
+    if (String(url).startsWith('http://evo.teste/chat/findMessages/')) {
+      const id = JSON.parse(opts.body).where.key.id;
+      const records = guardadas.has(id) ? [{ key: { id, remoteJid: GRUPO, fromMe: false, participant: PATRICK_LID } }] : [];
+      return new Response(JSON.stringify({ messages: { records } }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     return fetchReal(url, opts);
   };
@@ -968,4 +979,61 @@ test('rotas: token de aparelho, fila e upload da prévia em bytes', async (t) =>
   assert.equal(r.status, 409, 'já tem prévia');
   r = await fetch(`${base}/config`, { headers: h('jdv_pc') });
   assert.equal((await r.json()).config.grupo, GRUPO);
+});
+
+test('pedir o bruto: só pedido de verdade, sem confundir com ajuste', () => {
+  const { pedeBruto, nomeFinal } = P._puro;
+  for (const t of ['Responde o bruto desse que eu enviei pra eu analisar pfv', 'manda o bruto', 'Me manda o bruto desse vídeo aí, por favor', 'cadê o bruto desse?',
+    'qual é o bruto desse', 'manda o bruto do 134', 'põe um pontinho ali, responde o bruto daquele vídeo']) assert.equal(pedeBruto(t), true, t);
+  for (const t of ['usa o bruto novo que mandei', 'manda de novo com outro trecho do bruto', 'manda com o bruto sem cortes', 'troca o take, o bruto tem um melhor',
+    'aprovado', 'Deixa o último take que é o da ref sem zoom', 'mandei o bruto errado', 'refaz com o bruto que o Patrick enviou']) assert.equal(pedeBruto(t), false, t);
+  assert.equal(nomeFinal('23-12 Natal.mp4', 9), '23-12 Natal.mp4');
+  assert.equal(nomeFinal('23-12 Seleção 2', 9), '23-12 Seleção 2.mp4');
+  assert.equal(nomeFinal('../a:b?.mp4', 9), 'ab.mp4');
+  assert.equal(nomeFinal('', 9), '9 ptk.mp4');
+});
+
+test('pedir o bruto: responde a mensagem do bruto com um ponto e não mexe no pedido', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  const M = `${MATEUS}@s.whatsapp.net`;
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado')`);
+  const link = await manda(msg({ de: M, texto: 'https://www.instagram.com/reel/BRUTOMARCA/' }));
+  const p0 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: M, texto: 'manda o bruto', cita: link }));
+  assert.match(ultimoTexto(), /ainda não tem bruto/);
+  const bruto = await manda(msg({ de: PATRICK_LID, doc: 'IMG_1086.MOV', cita: link }));
+  await envelhece(p0.id);
+  await P.proximo('pc-b');
+  await P.previa(p0.id, 'pc-b', Buffer.from('mp4'));
+  const antes = await pedido(p0.id);
+
+  await manda(msg({ de: M, texto: 'Responde o bruto desse que eu enviei pra eu analisar pfv', cita: antes.previa_msg_id }));
+  let c = citacoes.at(-1);
+  assert.equal(c.text, '.');
+  assert.equal(c.number, GRUPO);
+  assert.equal(c.quoted.key.id, bruto);
+  assert.equal(c.quoted.key.participant, PATRICK_LID);
+  assert.equal(c.quoted.message.documentMessage.fileName, 'IMG_1086.MOV');
+  let p = await pedido(p0.id);
+  assert.equal(p.status, 'previa');
+  assert.equal(p.ajustes.length, 0, 'não vira ajuste');
+
+  // com a mensagem ainda na Evolution, cita a original; e pelo número, sem responder nada
+  guardadas.add(bruto);
+  await manda(msg({ de: M, texto: `manda o bruto do ${p0.id}` }));
+  c = citacoes.at(-1);
+  assert.equal(c.quoted.key.id, bruto);
+  assert.equal(c.quoted.message, undefined);
+  const n = citacoes.length;
+  await manda(msg({ de: M, texto: 'manda o bruto' }));
+  assert.equal(citacoes.length, n);
+  assert.match(ultimoTexto(), /De qual vídeo/);
+
+  // o Patrick pedindo não aciona; o nome do final vem do PC
+  await manda(msg({ de: PATRICK_LID, texto: 'manda o bruto', cita: antes.previa_msg_id }));
+  assert.equal(citacoes.length, n);
+  await manda(msg({ de: M, texto: 'aprovado', cita: antes.previa_msg_id }));
+  await P.proximo('pc-b');
+  await P.final(p0.id, 'pc-b', Buffer.from('final'), '23-12 Natal.mp4');
+  assert.equal(enviados.at(-1).opts.fileName, '23-12 Natal.mp4');
 });
