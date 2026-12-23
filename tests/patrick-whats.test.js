@@ -1279,3 +1279,70 @@ test('descarta: tira o vídeo da fila em vez de virar ajuste; descartar um peda�
   await manda(msg({ de: M, texto: `não precisa mais do ${c.id}` }));
   assert.equal((await pedido(c.id)).status, 'cancelado');
 });
+
+test('❌ do Mateus descarta o vídeo ou a ref sem mensagem; tirar o ❌ desfaz', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  const M = `${MATEUS}@s.whatsapp.net`;
+  const st = async (id) => (await pedido(id)).status;
+  const novoLink = async (x) => {
+    const link = await manda(msg({ de: M, texto: x }));
+    return [link, await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`)];
+  };
+  // ref ainda sem bruto
+  const [l1, a] = await novoLink('https://www.instagram.com/reel/XIS1/');
+  const n = enviados.length;
+  await manda(reacao({ de: '5511900000000', alvo: l1, emoji: '❌' }));
+  assert.equal(await st(a.id), 'coletando', 'só vale do Mateus');
+  await manda(reacao({ de: MATEUS, alvo: l1, emoji: '❌' }));
+  assert.equal(await st(a.id), 'cancelado');
+  await manda(reacao({ de: MATEUS, alvo: l1, emoji: '' }));
+  assert.equal(await st(a.id), 'coletando');
+  assert.equal(enviados.length, n, 'nenhuma mensagem no grupo');
+
+  // no meio da montagem: o PC para e, desfazendo, volta para a fila
+  const bruto = await manda(msg({ de: PATRICK_LID, doc: 'IMG_X.MOV', cita: l1 }));
+  await envelhece(a.id);
+  assert.equal((await P.proximo('pc-x')).pedido?.id ?? a.id, a.id);
+  await manda(reacao({ de: MATEUS, alvo: bruto, emoji: '❌' }));
+  assert.equal(await st(a.id), 'cancelado');
+  await assert.rejects(P.previa(a.id, 'pc-x', Buffer.from('mp4')));
+  await manda(reacao({ de: MATEUS, alvo: bruto, emoji: '' }));
+  assert.equal(await st(a.id), 'novo');
+  await envelhece(a.id);
+  await P.proximo('pc-x');
+  await P.previa(a.id, 'pc-x', Buffer.from('mp4'));
+  const { previa_msg_id: previa } = await pedido(a.id);
+
+  // prévia: ❌ descarta, trocar por ✅ aprova; ✅ → ❌ → nada volta como prévia
+  await manda(reacao({ de: MATEUS, alvo: previa, emoji: '❌' }));
+  assert.equal(await st(a.id), 'cancelado');
+  await manda(reacao({ de: MATEUS, alvo: previa, emoji: '✅' }));
+  assert.equal(await st(a.id), 'aprovado');
+  await manda(reacao({ de: MATEUS, alvo: previa, emoji: '❌' }));
+  assert.equal(await st(a.id), 'cancelado');
+  await manda(reacao({ de: MATEUS, alvo: previa, emoji: '' }));
+  assert.equal(await st(a.id), 'previa');
+
+  // ❌ numa mensagem de ajuste não descarta o vídeo
+  const aj = await manda(msg({ de: M, texto: 'sobe a música', cita: previa }));
+  await manda(reacao({ de: MATEUS, alvo: aj, emoji: '❌' }));
+  assert.equal(await st(a.id), 'ajustar');
+
+  // o link chegou depois do bruto: ❌ no link também descarta
+  const b2 = await manda(msg({ de: PATRICK_LID, doc: 'IMG_X2.MOV' }));
+  const x2 = 'https://www.instagram.com/reel/XIS2/';
+  const l2 = await manda(msg({ de: M, texto: x2, cita: b2 }));
+  guardadas.add(l2);
+  textos.set(l2, x2);
+  const c = await db.get(`SELECT * FROM patrick_pedidos WHERE ref_url = $1`, [x2]);
+  await manda(reacao({ de: MATEUS, alvo: l2, emoji: '❌' }));
+  assert.equal(await st(c.id), 'cancelado');
+  await manda(reacao({ de: MATEUS, alvo: l2, emoji: '' }));
+  assert.equal(await st(c.id), 'novo');
+
+  // o mesmo bruto em dois vídeos: pergunta em vez de adivinhar
+  await db.run(`INSERT INTO patrick_pedidos (remetente, status, midias, msg_ids) SELECT remetente, 'novo', midias, '[]'::jsonb FROM patrick_pedidos WHERE id = $1`, [c.id]);
+  await manda(reacao({ de: MATEUS, alvo: b2, emoji: '❌' }));
+  assert.equal(await st(c.id), 'novo');
+  assert.match(ultimoTexto(), /Esse bruto está em 2 vídeos/);
+});
