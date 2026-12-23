@@ -104,6 +104,9 @@ router.post('/pedidos/:id/cancelar', express.json({ limit: '4kb' }), rota(async 
 // Reprocessa mensagens antigas do grupo (ex.: áudios de antes da transcrição): { ids: [msgId] }
 router.post('/reprocessar', express.json({ limit: '8kb' }), rota(async (req) => P.reprocessar(req.body?.ids)));
 
+// refs mineradas aprovadas pelo Mateus: { urls: [...] }
+router.post('/refs', express.json({ limit: '8kb' }), rota(async (req) => P.mandarRefs(req.body?.urls)));
+
 router.post('/casar', express.json({ limit: '64kb' }), rota(async (req) => P.casar(req.device.id, req.body?.resultados, req.body?.erro, req.body?.lances)));
 
 router.post(

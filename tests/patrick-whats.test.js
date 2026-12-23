@@ -54,7 +54,7 @@ before(async () => {
     }
     if (String(url).startsWith('http://evo.teste/chat/findMessages/')) {
       const id = JSON.parse(opts.body).where.key.id;
-      const records = doBot.has(id) ? [{ key: { id, remoteJid: GRUPO, fromMe: true }, message: { documentMessage: { fileName: doBot.get(id) } } }] : guardadas.has(id) ? [{ key: { id, remoteJid: GRUPO, fromMe: false, participant: PATRICK_LID }, message: { conversation: textos.get(id) || '' } }] : [];
+      const records = doBot.has(id) ? [{ key: { id, remoteJid: GRUPO, fromMe: true }, message: textos.has(id) ? { conversation: textos.get(id) } : { documentMessage: { fileName: doBot.get(id) } } }] : guardadas.has(id) ? [{ key: { id, remoteJid: GRUPO, fromMe: false, participant: PATRICK_LID }, message: { conversation: textos.get(id) || '' } }] : [];
       return new Response(JSON.stringify({ messages: { records } }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     return fetchReal(url, opts);
@@ -1413,4 +1413,52 @@ test('três grupos: prévia na revisão, final nos prontos, resposta onde ele fa
   const n = enviados.length;
   await manda(em(msg({ de: M, texto: 'quantos vídeos faltam?' }), '120363000000000009@g.us'));
   assert.equal(enviados.length, n);
+});
+
+test('refs mineradas: o robô manda o link, espera o bruto e carimba ✅ na entrega', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  const M = `${MATEUS}@s.whatsapp.net`;
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
+  await P.salvarConfig({ prontos: '120363000000000003@g.us' }); // o ✅ na ref só existe com o grupo de prontos
+  t.after(() => P.salvarConfig({ prontos: '' }));
+  const a = 'https://www.instagram.com/reel/MINA1/';
+  const b = 'https://www.instagram.com/reel/MINA2/';
+  const n = enviados.length;
+  const { refs } = await P.mandarRefs([`${a}?x=1`, b, a]);
+  assert.deepEqual(enviados.slice(n).map((x) => [x.para, x.texto]), [[GRUPO, a], [GRUPO, b]], 'um link por mensagem, sem repetir');
+  const [ra, rb] = refs;
+  const p = await pedido(ra.id);
+  assert.deepEqual([p.status, p.ref_url, p.remetente], ['coletando', a, 'mateus']);
+  const msgRef = p.msg_ids[0];
+  doBot.set(msgRef, 'x');
+  textos.set(msgRef, a);
+
+  // de novo, pelo robô ou pelo Mateus: não abre outro
+  const n2 = enviados.length;
+  assert.equal((await P.mandarRefs([a])).refs[0].repetida, true);
+  assert.equal(enviados.length, n2);
+  const total = (await db.get(`SELECT count(*)::int AS n FROM patrick_pedidos`)).n;
+  await manda(msg({ de: M, texto: `${a}?igsh=1` }));
+  assert.equal((await db.get(`SELECT count(*)::int AS n FROM patrick_pedidos`)).n, total);
+  await assert.rejects(P.mandarRefs(['oi']), /sem link/);
+
+  // ❌ no link descarta; o outro recebe o bruto respondendo o link do robô
+  const pb = await pedido(rb.id);
+  doBot.set(pb.msg_ids[0], 'x');
+  textos.set(pb.msg_ids[0], b);
+  await manda(reacao({ de: MATEUS, alvo: pb.msg_ids[0], emoji: '❌' }));
+  assert.equal((await pedido(rb.id)).status, 'cancelado');
+  await manda(msg({ de: PATRICK_LID, doc: 'IMG_MINA.MOV', cita: msgRef }));
+  assert.equal((await pedido(ra.id)).midias.length, 1);
+  await envelhece(ra.id);
+  await P.proximo('pc-m');
+  await P.previa(ra.id, 'pc-m', Buffer.from('mp4'));
+  const { previa_msg_id: previa } = await pedido(ra.id);
+  await manda(msg({ de: M, texto: 'marca a ref', cita: previa }));
+  assert.equal(citacoes.at(-1).quoted.key.id, msgRef, 'marca a mensagem do robô');
+  await manda(reacao({ de: MATEUS, alvo: previa, emoji: '✅' }));
+  await P.proximo('pc-m');
+  await P.final(ra.id, 'pc-m', Buffer.from('mp4'), '23-12 Mina.mp4');
+  const r = reacoes.findLast((x) => x.key.id === msgRef);
+  assert.deepEqual([r?.reaction, r?.key.fromMe], ['✅', true]);
 });
