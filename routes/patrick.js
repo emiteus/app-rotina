@@ -105,7 +105,7 @@ router.post('/pedidos/:id/aprovar', express.json({ limit: '4kb' }), rota(async (
 router.post('/lance', express.json({ limit: '4kb' }), rota(async (req) => P.lancePc(req.body || {})));
 router.post('/pedidos/:id/pronto', rota(async (req) => P.pronto(Number(req.params.id))));
 
-// Bruto que a montagem viu que é de outro vídeo: { arquivos: [nomes], motivo? }
+// Bruto que a montagem viu que é de outro vídeo: { arquivos: [nomes], motivo?, motivos?: { nome: motivo }, todos?: nada foi montado }
 router.post('/pedidos/:id/soltar', express.json({ limit: '4kb' }), rota(async (req) => P.soltarBruto(Number(req.params.id), req.device.id, req.body || {})));
 
 // Encerra sem falar no grupo: { motivo? }

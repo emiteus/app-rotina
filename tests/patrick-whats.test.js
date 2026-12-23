@@ -848,15 +848,57 @@ test('bruto de outro vídeo volta pra fila e casa com a ref que chega depois; re
   await assert.rejects(P.soltarBruto(ref.id, 'pc-s', { arquivos: ['NADA.MOV'] }), /nenhum bruto/);
   await assert.rejects(P.soltarBruto(ref.id, 'pc-s', { arquivos: ['BOM.MOV', 'OUTRO.MOV', 'TRES.MOV'] }), /sem bruto/);
   assert.deepEqual(await P.soltarBruto(ref.id, 'pc-s', { arquivos: ['OUTRO.MOV'], motivo: 'mostra outro reel' }), { soltos: ['OUTRO.MOV'] });
-  assert.match(citacoes.at(-1).text, new RegExp(`Esse bruto não é de #${ref.id}`));
-  assert.equal(citacoes.at(-1).quoted.message.documentMessage.fileName, 'OUTRO.MOV');
+  const perguntas = citacoes.length;
   assert.deepEqual((await pedido(ref.id)).midias.map((x) => x.fileName), ['BOM.MOV', 'TRES.MOV']);
   const o = await pedido(ids[1]);
   assert.equal(o.status, 'solto');
   await P.previa(ref.id, 'pc-s', Buffer.from('v'), 'p.mp4');
+  const de2 = await P.proximo('pc-s'); // tem ref esperando: procura nela antes de perguntar
+  assert.equal(de2.tarefa, 'casar');
+  assert.deepEqual([de2.soltos[0].nao_e, de2.soltos[0].pista], [[ref.id], 'mostra outro reel']);
+  await P.casar('pc-s', [{ solto: ids[1], pedido: ref.id }]); // insistiu na mesma: não aceita, e aí pergunta
+  assert.equal((await pedido(ids[1])).status, 'solto');
+  assert.equal(citacoes.length, perguntas + 1);
+  assert.equal(citacoes.at(-1).quoted.message.documentMessage.fileName, 'OUTRO.MOV');
   assert.equal(await P.proximo('pc-s'), null, 'sem ref nova não tenta de novo');
   await manda(msg({ de: `${MATEUS}@s.whatsapp.net`, texto: 'https://www.instagram.com/reel/CHEGOU/', cita: o.msg_ids[0] }));
   assert.equal((await pedido(ids[1])).status, 'novo', 'responder o bruto com o link resolve');
+});
+
+test('único bruto era de outro vídeo: a ref volta a esperar e o bruto acha a certa sozinho', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  const M1 = `${MATEUS}@s.whatsapp.net`;
+  const refs = [];
+  for (const x of ['ERRADA', 'DOOMSDAY']) {
+    await manda(msg({ de: M1, texto: `https://www.instagram.com/reel/${x}/` }));
+    refs.push((await ultimo()).id);
+  }
+  const [errada, certa] = refs;
+  await manda(msg({ de: M1, doc: 'UNICO.MOV' }));
+  const b = (await ultimo()).id;
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  await P.proximo('pc-u');
+  await P.casar('pc-u', [{ solto: b, pedido: errada }]);
+  await envelhece(errada);
+  assert.equal((await P.proximo('pc-u')).id, errada);
+  const [antes, cit] = [enviados.length, citacoes.length];
+  await assert.rejects(P.soltarBruto(errada, 'pc-u', { arquivos: ['UNICO.MOV'] }), /sem bruto/, 'só solta tudo quando o PC diz que nada foi montado');
+  await P.soltarBruto(errada, 'pc-u', { arquivos: ['UNICO.MOV'], motivos: { 'UNICO.MOV': 'mostra o Doomsday' }, todos: true });
+  const e = await pedido(errada);
+  assert.deepEqual([e.status, e.midias.length, e.trabalhador], ['coletando', 0, null]);
+  const job = await P.proximo('pc-u');
+  assert.deepEqual([job.tarefa, job.soltos[0].id, job.soltos[0].pista], ['casar', b, 'mostra o Doomsday']);
+  await P.casar('pc-u', [{ solto: b, pedido: certa }]);
+  assert.deepEqual([(await pedido(certa)).status, (await pedido(certa)).midias[0].fileName], ['novo', 'UNICO.MOV']);
+  assert.deepEqual([enviados.length, citacoes.length], [antes, cit], 'nenhuma mensagem para ele');
+  // o que ele mesmo ligou, só ele desliga
+  await manda(msg({ de: M1, texto: 'https://www.instagram.com/reel/DELE/' }));
+  const dele = await ultimo();
+  await manda(msg({ de: M1, doc: 'DELE.MOV', cita: dele.msg_ids[0] }));
+  await db.run(`UPDATE patrick_pedidos SET status = 'montando', trabalhador = 'pc-u', heartbeat_em = CURRENT_TIMESTAMP WHERE id = $1`, [dele.id]);
+  await assert.rejects(P.soltarBruto(dele.id, 'pc-u', { arquivos: ['DELE.MOV'], todos: true }), /sem bruto/);
+  await limpaFila();
 });
 
 test('♻️ bruto repetido não entra no casar, e link repetido não abre outro pedido', async (t) => {
