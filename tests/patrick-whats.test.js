@@ -1247,3 +1247,35 @@ test('manda a prévia e o final de novo: a prévia reenviada aprova a mesma vers
   assert.equal(enviados.at(-1).opts.mediatype, 'document');
   assert.equal(enviados.at(-1).opts.fileName, '23-12 Natal.mp4');
 });
+
+test('descarta: tira o vídeo da fila em vez de virar ajuste; descartar um pedaço é ajuste', async (t) => {
+  for (const x of ['Descarta', 'descarta esse vídeo', 'pode descartar', 'descartado!', 'cancela', 'Cancela esse']) assert.ok(P._puro.CANCELA.test(x), x);
+  for (const x of ['descarta esse take', 'descarta o texto do começo', 'não descarta', 'descarta a música']) assert.ok(!P._puro.CANCELA.test(x), x);
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  const M = `${MATEUS}@s.whatsapp.net`;
+  const cria = async (n) => {
+    const link = await manda(msg({ de: M, texto: `https://www.instagram.com/reel/DESC${n}/` }));
+    const p = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+    await manda(msg({ de: PATRICK_LID, doc: `IMG_D${n}.MOV`, cita: link }));
+    await envelhece(p.id);
+    await P.proximo('pc-de');
+    await P.previa(p.id, 'pc-de', Buffer.from('mp4'));
+    return pedido(p.id);
+  };
+  t.after(() => P._setEntender(async () => null));
+  const a = await cria(1);
+  await manda(msg({ de: M, texto: 'Descarta', cita: a.previa_msg_id }));
+  assert.deepEqual([(await pedido(a.id)).status, (await pedido(a.id)).ajustes.length], ['cancelado', 0]);
+
+  const b = await cria(2);
+  P._setEntender(async () => ({ acao: 'cancelar', enviar: false, pedidos: [b.id], resposta: '' }));
+  await manda(msg({ de: M, texto: 'tira aquele da fila' })); // sem responder e sem número: pergunta, não cancela
+  assert.equal((await pedido(b.id)).status, 'previa');
+  assert.match(ultimoTexto(), /Qual vídeo/);
+  await manda(msg({ de: M, texto: 'não precisa mais fazer esse', cita: b.previa_msg_id }));
+  assert.equal((await pedido(b.id)).status, 'cancelado');
+  const c = await cria(3);
+  P._setEntender(async () => ({ acao: 'cancelar', enviar: false, pedidos: [c.id], resposta: '' }));
+  await manda(msg({ de: M, texto: `não precisa mais do ${c.id}` }));
+  assert.equal((await pedido(c.id)).status, 'cancelado');
+});
