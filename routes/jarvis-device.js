@@ -92,11 +92,8 @@ router.post(
  * avisar pelo whats". Quem chama é o Claude Code no PC, com o token de um aparelho pareado ("parear pc").
  * POST /api/jarvis-device/avisar { texto } · Authorization: Bearer <token>
  * É pedido explícito do dono: não depende de JARVIS_PROACTIVE_WA nem da flag proactive_wa (essas valem para os pings
- * que o próprio Jarvis decide mandar). No máximo 20 avisos por hora por aparelho.
+ * que o próprio Jarvis decide mandar). Sem limite por hora: o Mateus mandou tirar (23/12/2026).
  */
-const AVISOS_POR_HORA = 20;
-const avisos = new Map(); // deviceId -> timestamps
-
 router.post('/avisar', express.json({ limit: '8kb' }), async (req, res) => {
   try {
     const device = await authenticateToken(bearer(req));
@@ -104,15 +101,10 @@ router.post('/avisar', express.json({ limit: '8kb' }), async (req, res) => {
     if (device.kind === 'phone') return res.status(403).json({ erro: 'só o PC avisa' });
     const texto = String(req.body?.texto || '').trim().slice(0, 1500);
     if (!texto) return res.status(400).json({ erro: 'texto vazio' });
-    const agora = Date.now();
-    const lista = (avisos.get(device.id) || []).filter((t) => agora - t < 60 * 60 * 1000);
-    if (lista.length >= AVISOS_POR_HORA) return res.status(429).json({ erro: 'muitos avisos nesta hora' });
     const { evolutionReady, sendText, phonesAllowed } = require('../lib/jarvis/host').requireLib('evolution');
     if (!evolutionReady()) return res.status(503).json({ erro: 'WhatsApp fora do ar' });
     const phones = phonesAllowed();
     if (!phones.length) return res.status(503).json({ erro: 'nenhum número liberado' });
-    lista.push(agora);
-    avisos.set(device.id, lista);
     await sendText(phones[0], `🤖 ${device.name || 'PC'}: ${texto}`);
     console.log(JSON.stringify({ tag: 'jarvis.device', event: 'avisar', deviceId: device.id, chars: texto.length }));
     res.set('Cache-Control', 'no-store');
@@ -128,7 +120,7 @@ router.post('/avisar', express.json({ limit: '8kb' }), async (req, res) => {
  * pra postar direto do celular. Quem chama é o Claude Code (scripts/enviar-whats.js do Jarvis).
  * POST /api/jarvis-device/enviar · body = bytes crus (application/octet-stream)
  * Headers: Authorization, x-jarvis-mime, x-jarvis-filename e x-jarvis-legenda (URI-encoded), x-jarvis-tipo (document, o padrão — ele quer como arquivo; ou video|image).
- * Vídeo que o WhatsApp recusa como vídeo vai de novo como documento (qualidade original). Conta no limite de avisos.
+ * Vídeo que o WhatsApp recusa como vídeo vai de novo como documento (qualidade original).
  */
 router.post(
   '/enviar',
@@ -140,9 +132,6 @@ router.post(
       if (device.kind === 'phone') return res.status(403).json({ erro: 'só o PC envia' });
       const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || []);
       if (!buf.length) return res.status(400).json({ erro: 'arquivo vazio' });
-      const agora = Date.now();
-      const lista = (avisos.get(device.id) || []).filter((t) => agora - t < 60 * 60 * 1000);
-      if (lista.length >= AVISOS_POR_HORA) return res.status(429).json({ erro: 'muitos avisos nesta hora' });
       const { evolutionReady, sendWhatsAppMedia, phonesAllowed } = require('../lib/jarvis/host').requireLib('evolution');
       if (!evolutionReady()) return res.status(503).json({ erro: 'WhatsApp fora do ar' });
       const phones = phonesAllowed();
@@ -155,8 +144,6 @@ router.post(
       const legenda = dec('x-jarvis-legenda', '').slice(0, 800);
       const mime = req.get('x-jarvis-mime') || 'video/mp4';
       const tipo = ['video', 'document', 'image'].includes(req.get('x-jarvis-tipo')) ? req.get('x-jarvis-tipo') : 'document';
-      lista.push(agora);
-      avisos.set(device.id, lista);
       const b64 = buf.toString('base64');
       // 15/12/2026: ele quer só o arquivo, sem "🤖 Claude Code" escrito; legenda só se vier uma.
       const caption = legenda;
