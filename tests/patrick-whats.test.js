@@ -16,6 +16,7 @@ let P = null;
 let db = null;
 const enviados = []; // { tipo, para, texto?, opts? }
 const citacoes = []; // corpo do sendText que responde uma mensagem
+const textos = new Map(); // texto das mensagens guardadas
 const guardadas = new Set(); // mensagens que a Evolution ainda tem
 const reacoes = []; // corpo do sendReaction
 let seq = 0;
@@ -51,7 +52,7 @@ before(async () => {
     }
     if (String(url).startsWith('http://evo.teste/chat/findMessages/')) {
       const id = JSON.parse(opts.body).where.key.id;
-      const records = guardadas.has(id) ? [{ key: { id, remoteJid: GRUPO, fromMe: false, participant: PATRICK_LID } }] : [];
+      const records = guardadas.has(id) ? [{ key: { id, remoteJid: GRUPO, fromMe: false, participant: PATRICK_LID }, message: { conversation: textos.get(id) || '' } }] : [];
       return new Response(JSON.stringify({ messages: { records } }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     return fetchReal(url, opts);
@@ -982,11 +983,16 @@ test('rotas: token de aparelho, fila e upload da prévia em bytes', async (t) =>
 });
 
 test('pedir o bruto: só pedido de verdade, sem confundir com ajuste', () => {
-  const { pedeBruto, nomeFinal } = P._puro;
+  const { pedeOriginal, nomeFinal } = P._puro;
+  const pedeBruto = (t) => !!pedeOriginal(t)?.bruto;
+  const pedeRef = (t) => !!pedeOriginal(t)?.ref;
   for (const t of ['Responde o bruto desse que eu enviei pra eu analisar pfv', 'manda o bruto', 'Me manda o bruto desse vídeo aí, por favor', 'cadê o bruto desse?',
     'qual é o bruto desse', 'manda o bruto do 134', 'põe um pontinho ali, responde o bruto daquele vídeo']) assert.equal(pedeBruto(t), true, t);
   for (const t of ['usa o bruto novo que mandei', 'manda de novo com outro trecho do bruto', 'manda com o bruto sem cortes', 'troca o take, o bruto tem um melhor',
     'aprovado', 'Deixa o último take que é o da ref sem zoom', 'mandei o bruto errado', 'refaz com o bruto que o Patrick enviou']) assert.equal(pedeBruto(t), false, t);
+  for (const t of ['manda a ref desse', 'responde a ref desse vídeo', 'cadê a referência?', 'qual é a ref do 134', 'manda o bruto e a ref desse']) assert.equal(pedeRef(t), true, t);
+  for (const t of ['manda igual a ref', 'deixa como na ref', 'mostra a ref no final do vídeo', 'manda de novo com a ref maior', 'a ref é outra', 'refaz', 'passa a ref mais rápido'])
+    assert.equal(pedeOriginal(t), null, t);
   assert.equal(nomeFinal('23-12 Natal.mp4', 9), '23-12 Natal.mp4');
   assert.equal(nomeFinal('23-12 Seleção 2', 9), '23-12 Seleção 2.mp4');
   assert.equal(nomeFinal('../a:b?.mp4', 9), 'ab.mp4');
@@ -1067,4 +1073,46 @@ test('quantos vídeos faltam: responde com a lista e não mexe em pedido nenhum'
   await P.previa(p0.id, 'pc-f', Buffer.from('mp4'));
   await manda(msg({ de: M, texto: 'quantos segundos faltam aqui?', cita: (await pedido(p0.id)).previa_msg_id }));
   assert.equal((await pedido(p0.id)).ajustes.length, 1, 'sobre aquele vídeo continua ajuste');
+});
+
+test('pedir a ref: marca a mensagem do link; o que tinha virado ajuste sai da fila', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  const M = `${MATEUS}@s.whatsapp.net`;
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado')`);
+  const url = 'https://www.instagram.com/reel/REFMARCA/?igsh=1';
+  const link = await manda(msg({ de: M, texto: url }));
+  const p0 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: PATRICK_LID, doc: 'IMG_REF.MOV', cita: link }));
+  await envelhece(p0.id);
+  await P.proximo('pc-ref');
+  await P.previa(p0.id, 'pc-ref', Buffer.from('mp4'));
+  const { previa_msg_id: previa } = await pedido(p0.id);
+
+  // a Evolution não tem mais a mensagem: vai o link escrito
+  await manda(msg({ de: M, texto: 'manda a ref desse', cita: previa }));
+  assert.equal(ultimoTexto(), `Ref do #${p0.id}: ${url}`);
+
+  guardadas.add(link);
+  textos.set(link, url);
+  await manda(msg({ de: M, texto: 'manda a ref desse', cita: previa }));
+  assert.equal(citacoes.at(-1).quoted.key.id, link);
+  assert.equal(citacoes.at(-1).text, '.');
+  textos.set(link, `https://www.instagram.com/reel/OUTRA/ ${url}`);
+  await manda(msg({ de: M, texto: 'manda a ref desse', cita: previa }));
+  assert.equal(citacoes.at(-1).text, url, 'mensagem com vários links: diz qual é');
+  let p = await pedido(p0.id);
+  assert.equal(p.status, 'previa');
+  assert.equal(p.ajustes.length, 0);
+
+  // já tinha entrado como ajuste antes de o robô saber: sai, e o ajuste de verdade fica
+  const falso = { de: 'mateus', texto: 'manda a ref desse', em: 'x' };
+  const poe = (l) => db.run(`UPDATE patrick_pedidos SET status = 'ajustar', ajustes = $2::jsonb WHERE id = $1`, [p0.id, JSON.stringify(l)]);
+  await poe([falso]);
+  await manda(msg({ de: M, texto: 'manda a ref desse', cita: previa }));
+  p = await pedido(p0.id);
+  assert.deepEqual([p.status, p.ajustes.length], ['previa', 0]);
+  await poe([falso, { de: 'mateus', texto: 'tira o emoji', em: 'x' }]);
+  await manda(msg({ de: M, texto: 'manda a ref desse', cita: previa }));
+  p = await pedido(p0.id);
+  assert.deepEqual([p.status, p.ajustes.map((a) => a.texto)], ['ajustar', ['tira o emoji']]);
 });
