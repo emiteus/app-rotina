@@ -59,6 +59,7 @@ before(async () => {
   };
   db = require('../lib/db');
   P = require('../lib/patrick-whats');
+  P._setEntender(async () => null); // sem IA: valem as regras fixas
   await P.garantirTabelas();
   await P.salvarConfig({ grupo: GRUPO, mateus: [MATEUS], patrick: [PATRICK, PATRICK_LID] });
 });
@@ -1115,4 +1116,84 @@ test('pedir a ref: marca a mensagem do link; o que tinha virado ajuste sai da fi
   await manda(msg({ de: M, texto: 'manda a ref desse', cita: previa }));
   p = await pedido(p0.id);
   assert.deepEqual([p.status, p.ajustes.map((a) => a.texto)], ['ajustar', ['tira o emoji']]);
+});
+
+test('assistente: retrato com as contas prontas e leitura da saída da IA', () => {
+  const { retrato, lerSaida } = require('../lib/patrick-assistente');
+  const agora = new Date('2026-12-23T06:00:00Z'); // 03:00 em Brasília
+  const t = retrato([
+    { id: 1, status: 'entregue', versao: 2, criado_em: '2026-12-22T01:00:00Z', atualizado_em: '2026-12-23T01:00:00Z', entregue_em: '2026-12-23T01:30:00Z', nome: 'Natal', resumo: 'ceia', midias: [{ papel: 'bruto', fileName: 'A.MOV' }], ref_url: 'https://x/reel/A/?igsh=1' },
+    { id: 2, status: 'coletando', versao: 0, criado_em: '2026-12-23T05:00:00Z', atualizado_em: '2026-12-23T05:00:00Z', midias: [], ref_url: 'https://x/reel/B/' },
+    { id: 3, status: 'previa', versao: 1, criado_em: '2026-12-23T05:00:00Z', atualizado_em: '2026-12-23T05:00:00Z', midias: [], ajustes: [{ texto: 'tira o emoji', em: '2026-12-23T05:10:00Z' }] }
+  ], agora);
+  assert.match(t, /Hoje é 23\/12, ontem foi 22\/12/);
+  assert.match(t, /Prontos \(entregues\) no total: 1 \(#1\)/);
+  assert.match(t, /22\/12: 1 \(#1\)/, 'dia da entrega em Brasília, não em UTC');
+  assert.match(t, /Refs sem bruto: 1 \(#2\)/);
+  assert.match(t, /#1 "Natal": PRONTO, final entregue, versão 2 \| chegou 21\/12 22:00 \| entregue 22\/12 22:30 \| ref https:\/\/x\/reel\/A\/ \| bruto A\.MOV \| sobre: ceia/);
+  assert.match(t, /ajustes pedidos: \(23\/12 02:10\) "tira o emoji"/);
+  assert.deepEqual(lerSaida('ACAO: pergunta\nPEDIDOS: 1, #2\nRESPOSTA: Saiu "hoje"\n- #1'), { acao: 'pergunta', pedidos: [1, 2], resposta: 'Saiu "hoje"\n- #1' });
+  assert.deepEqual(lerSaida('ACAO: nada\nPEDIDOS:\nRESPOSTA:'), { acao: 'nada', pedidos: [], resposta: '' });
+  assert.equal(lerSaida('não sei'), null);
+});
+
+test('assistente no grupo: pergunta é respondida, ajuste segue ajuste, e palpite da IA não mexe em vídeo', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  const M = `${MATEUS}@s.whatsapp.net`;
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado')`);
+  const link = await manda(msg({ de: M, texto: 'https://www.instagram.com/reel/ASSIST/' }));
+  const p0 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: PATRICK_LID, doc: 'IMG_A.MOV', cita: link }));
+  await envelhece(p0.id);
+  await P.proximo('pc-as');
+  await P.dados(p0.id, { nome: 'Natal', resumo: 'ceia\ncom a família' });
+  await P.previa(p0.id, 'pc-as', Buffer.from('mp4'));
+  const { previa_msg_id: cita } = await pedido(p0.id);
+  const vistos = [];
+  let volta = null;
+  P._setEntender(async (o) => { vistos.push(o); return volta; });
+  t.after(() => P._setEntender(async () => null));
+  const estado = async () => { const p = await pedido(p0.id); return [p.status, p.ajustes.length]; };
+
+  volta = { acao: 'pergunta', pedidos: [], resposta: 'Saíram 3 hoje.' };
+  await manda(msg({ de: M, texto: 'quantos tu fez hoje?' }));
+  assert.equal(ultimoTexto(), 'Saíram 3 hoje.');
+  assert.equal(vistos.at(-1).pedidos.find((x) => x.id === p0.id).resumo, 'ceia com a família');
+  await manda(msg({ de: M, texto: 'esse tem quantas versões?', cita }));
+  assert.equal(vistos.at(-1).citado.id, p0.id);
+  assert.equal(vistos.at(-1).conversa.length, 1, 'lembra da pergunta anterior');
+  assert.deepEqual(await estado(), ['previa', 0], 'pergunta não mexe no vídeo');
+
+  volta = { acao: 'nada', pedidos: [], resposta: '' };
+  await manda(msg({ de: M, texto: 'kkkkk', cita }));
+  assert.deepEqual(await estado(), ['previa', 0]);
+
+  // ajuste sem responder o vídeo: só com o número escrito
+  volta = { acao: 'ajuste', pedidos: [p0.id], resposta: '' };
+  await manda(msg({ de: M, texto: 'aumenta a letra' }));
+  assert.deepEqual(await estado(), ['previa', 0]);
+  await manda(msg({ de: M, texto: `no ${p0.id} aumenta a letra` }));
+  assert.deepEqual(await estado(), ['ajustar', 1]);
+  assert.equal(ultimaReacao(), '✍️');
+  volta = { acao: 'ajuste', pedidos: [p0.id], resposta: '' };
+  await manda(msg({ de: M, texto: 'tira o emoji', cita }));
+  assert.deepEqual(await estado(), ['ajustar', 2]);
+  volta = { acao: 'bruto', pedidos: [p0.id], resposta: '' };
+  await manda(msg({ de: M, texto: 'me mostra a gravação original', cita }));
+  assert.equal(citacoes.at(-1).quoted.message.documentMessage.fileName, 'IMG_A.MOV');
+  assert.deepEqual(await estado(), ['ajustar', 2]);
+
+  // IA fora do ar: regras fixas. Aprovar, cancelar e o Patrick nunca passam por ela.
+  P._setEntender(async () => { throw new Error('fora do ar'); });
+  await manda(msg({ de: M, texto: 'sobe a música', cita }));
+  assert.deepEqual(await estado(), ['ajustar', 3]);
+  await manda(msg({ de: M, texto: 'quantos vídeos faltam?' }));
+  assert.match(ultimoTexto(), /Falta 1 vídeo/);
+  const n = vistos.length;
+  P._setEntender(async (o) => { vistos.push(o); return null; });
+  await manda(msg({ de: PATRICK_LID, texto: 'quando sai o meu?', cita }));
+  await db.run(`UPDATE patrick_pedidos SET status = 'previa' WHERE id = $1`, [p0.id]);
+  await manda(msg({ de: M, texto: 'aprovado', cita }));
+  assert.equal((await estado())[0], 'aprovado');
+  assert.equal(vistos.length, n);
 });

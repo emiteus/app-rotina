@@ -10,6 +10,7 @@
  * POST /api/patrick/pedidos/:id/cancelar       { motivo? }  encerra sem falar no grupo
  * POST /api/patrick/pedidos/:id/soltar         { arquivos, motivo? }  bruto que não é deste vídeo volta a ficar solto
  * POST /api/patrick/pedidos/:id/sinal          { nota?, sessao? }  PC vivo (a cada minuto durante a montagem)
+ * POST /api/patrick/pedidos/:id/dados          { nome?, resumo? }  assunto do vídeo, para o assistente do grupo
  * POST /api/patrick/pedidos/:id/erro           { nota }            não deu: avisa no grupo
  * POST /api/patrick/pedidos/:id/alternativa    { texto, legenda }  PC pede outra versão pro Mateus escolher (a anterior segue aprovável)
  * POST /api/patrick/pedidos/:id/previa         bytes do mp4 → vídeo no grupo, status previa
@@ -70,6 +71,9 @@ router.get('/proximo', rota(async (req) => ({ pedido: await P.proximo(req.device
 router.post('/pedidos/:id/sinal', express.json({ limit: '16kb' }), rota(async (req) => {
   await P.sinal(req.params.id, req.device.id, req.body || {});
 }));
+
+// Nome curto e resumo da montagem, para o assistente do grupo
+router.post('/pedidos/:id/dados', express.json({ limit: '16kb' }), rota(async (req) => P.dados(req.params.id, req.body || {})));
 
 router.post('/pedidos/:id/erro', express.json({ limit: '16kb' }), rota(async (req) => {
   await P.erro(req.params.id, req.device.id, req.body?.nota);
