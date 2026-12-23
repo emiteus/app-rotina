@@ -2050,8 +2050,21 @@ test('várias refs numa mensagem viram um vídeo cada; "manda as refs" responde 
   await manda(msg({ de: DELE, texto: 'manda as refs que tão sem bruto' }));
   assert.equal(enviados.length, n + 2);
   assert.match(ultimoTexto(), /^\*Véu de noiva\* https:/);
+  // a IA não escreveu o MODO, ou ele perguntou "cadê": também uma mensagem só
+  P._setEntender(async () => ({ acao: 'ref', enviar: false, pedidos: ps.map((p) => p.id), resposta: '' }));
+  for (const texto of ['manda as refs que tão sem bruto', 'cadê as refs sem bruto?']) {
+    const antes = enviados.length;
+    await manda(msg({ de: DELE, texto }));
+    assert.equal(enviados.length, antes + 1, texto);
+    assert.match(ultimoTexto(), /^\*Véu de noiva\* https:\S+\nhttps:\S+$/);
+  }
+  const marcadas = enviados.length;
+  await manda(msg({ de: DELE, texto: 'marca as refs sem bruto' }));
+  assert.equal(enviados.length, marcadas + 2, 'pediu para marcar: uma em cada');
+  P._setEntender(async () => ({ acao: 'bruto', enviar: false, pedidos: ps.map((p) => p.id), resposta: '' }));
+  const semBruto = enviados.length;
   await manda(msg({ de: DELE, texto: 'manda os brutos deles' }));
-  assert.equal(enviados.length, n + 3);
+  assert.equal(enviados.length, semBruto + 1);
   assert.match(ultimoTexto(), /^\*Véu de noiva\*, #\d+ ainda não têm bruto\.$/);
   await manda(reacao({ de: MATEUS, alvo: m, emoji: '❌' }));
   assert.equal((await db.all(`SELECT 1 FROM patrick_pedidos WHERE status = 'coletando'`)).length, 0, '❌ na mensagem descarta todas');
@@ -2417,4 +2430,132 @@ test('PC reiniciou com o arquivo indo para o grupo: o que já está saindo não 
   solta();
   await saindo;
   assert.equal(await status(id), 'entregue');
+});
+
+test('"aumenta a letra" sem dizer o vídeo: o último assunto só vale até chegar outra prévia ou ele ser entregue', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  P._reset();
+  const a = await comPrevia('pc-rev', 'Barbeiro');
+  let volta = { acao: 'ajuste', pedidos: [a.id] }; // a IA chuta sempre o mesmo vídeo
+  const vistos = iaDiz(t, () => volta);
+  await manda(msg({ de: DELE, texto: 'tira o emoji', cita: a.v1 }));
+  await montaDeNovo(a.id);
+  await manda(msg({ de: DELE, texto: 'aumenta a letra' }));
+  assert.equal(vistos.at(-1).ultimo, a.id);
+  assert.equal(await status(a.id), 'ajustar', 'acabou de mexer nele: é dele');
+  await montaDeNovo(a.id);
+
+  const b = await comPrevia('pc-rev', 'Marmita');
+  await manda(msg({ de: DELE, texto: 'aumenta mais a letra' }));
+  assert.equal(vistos.at(-1).ultimo, null, 'chegou outra prévia: pode ser dela');
+  assert.match(ultimoTexto(), /De qual vídeo/);
+  assert.deepEqual([await status(a.id), await status(b.id)], ['previa', 'previa']);
+  await manda(msg({ de: DELE, texto: 'e tira o texto também' }));
+  assert.equal(vistos.at(-1).ultimo, a.id, 'continua o que ele já estava falando');
+  assert.equal((await pedido(a.id)).ajustes.at(-1).texto, 'e tira o texto também');
+
+  await limpaFila();
+  P._reset();
+  const c = await comPrevia('pc-rev', 'Pênalti');
+  volta = { acao: 'ajuste', pedidos: [c.id] };
+  await manda(msg({ de: DELE, texto: 'tira o emoji', cita: c.v1 }));
+  const p = await montaDeNovo(c.id);
+  await manda(reacao({ de: MATEUS, alvo: p.previa_msg_id, emoji: '✅' }));
+  assert.equal((await P.proximo('pc-rev')).id, c.id);
+  await P.final(c.id, 'pc-rev', Buffer.from('final'));
+  const n = (await pedido(c.id)).ajustes.length;
+  await manda(msg({ de: DELE, texto: 'aumenta a letra' }));
+  assert.match(ultimoTexto(), /De qual vídeo/);
+  assert.deepEqual([await status(c.id), (await pedido(c.id)).ajustes.length], ['entregue', n], 'já entregue: não refaz por palpite');
+  await manda(msg({ de: DELE, texto: `no ${c.id} aumenta a letra` }));
+  assert.equal(await status(c.id), 'ajustar', 'dizendo qual é, refaz');
+});
+
+test('"e tira o emoji também" sem a IA dizer o vídeo, e o segundo print seguido: são do vídeo em que ele acabou de mexer', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  P._reset();
+  const b = await comPrevia('pc-rev', 'Marmita');
+  const a = await comPrevia('pc-rev', 'Barbeiro');
+  let chute = [];
+  iaDiz(t, () => ({ acao: 'ajuste', pedidos: chute }));
+  await P.salvarConfig({ revisao: '120363000000000002@g.us', prontos: '120363000000000003@g.us' }); // foto sozinha só é print fora do grupo de refs
+  t.after(() => P.salvarConfig({ revisao: '', prontos: '' }));
+  const naRevisao = (m) => {
+    m.body.data.key.remoteJid = '120363000000000002@g.us';
+    return m;
+  };
+  await manda(msg({ de: DELE, texto: 'tira o texto', cita: a.v1 }));
+  await manda(msg({ de: DELE, texto: 'e tira o emoji também' }));
+  const textos = async (id) => (await pedido(id)).ajustes.map((x) => x.texto);
+  assert.deepEqual(await textos(a.id), ['tira o texto', 'e tira o emoji também']);
+  assert.match(ultimoTexto(), /Anotei em \*Barbeiro\*/);
+  await manda(naRevisao(msg({ de: DELE, foto: true })));
+  assert.equal((await textos(a.id)).length, 3);
+  assert.match(ultimoTexto(), /Anotei em \*Barbeiro\*/);
+  chute = [b.id];
+  await manda(msg({ de: DELE, texto: 'e a música também' }));
+  assert.equal((await textos(a.id)).at(-1), 'e a música também', 'a IA chutou outro: vale o assunto');
+  chute = [];
+  // sem "também", e a IA também não sabe: pergunta. Print no meio da dúvida espera junto
+  await manda(naRevisao(msg({ de: DELE, texto: 'aumenta a letra' })));
+  assert.match(ultimoTexto(), /De qual vídeo/);
+  await manda(naRevisao(msg({ de: DELE, foto: true })));
+  assert.equal((await textos(a.id)).length, 4);
+  assert.deepEqual(await textos(b.id), []);
+});
+
+test('assistente: quando ia perguntar de volta, o modelo mais forte lê antes', async () => {
+  const { entender } = require('../lib/patrick-assistente');
+  const p = { id: 7, status: 'previa', versao: 1, ajustes: [], midias: [], textos: [], nome: 'Messi', criado_em: new Date(), atualizado_em: new Date() };
+  const diz = (acao, resposta = '') => `ACAO: ${acao}\nMODO:\nPEDIDOS: ${acao === 'ajuste' ? 7 : ''}\nRESPOSTA: ${resposta}`;
+  const roda = async (texto, ...voltas) => {
+    const forte = [];
+    const chamarIA = async (q) => {
+      forte.push(!!q.forte);
+      const x = voltas.shift();
+      if (x instanceof Error) throw x;
+      return { texto: x };
+    };
+    return [await entender({ texto, citado: p, pedidos: [p], chamarIA }), forte];
+  };
+  let [r, forte] = await roda('mascarou muito o final', diz('pergunta', 'Isso é do Messi ou de outro?'), diz('ajuste'));
+  assert.deepEqual([r.acao, r.pedidos, forte], ['ajuste', [7], [false, true]]);
+  [r, forte] = await roda('mascarou muito o final', diz('pergunta', 'Esse é o do Messi.'), diz('ajuste'));
+  assert.deepEqual([r.acao, forte], ['ajuste', [false, true]], 'não é pergunta: confere');
+  [r, forte] = await roda('quantas versões tem?', diz('pergunta', 'Uma só.'));
+  assert.deepEqual([r.resposta, forte], ['Uma só.', [false]], 'pergunta de verdade não gasta o modelo caro');
+  [r, forte] = await roda('tira o texto', diz('ajuste'));
+  assert.deepEqual([r.acao, forte], ['ajuste', [false]]);
+  [r, forte] = await roda('mascarou muito o final', diz('pergunta', 'De qual?'), new Error('fora do ar'));
+  assert.deepEqual([r.resposta, forte], ['De qual?', [false, true]], 'sem o forte, vale a primeira');
+  [r, forte] = await roda('tira o texto', 'não entendi nada', diz('ajuste'));
+  assert.deepEqual([r.acao, forte], ['ajuste', [false, true]], 'resposta fora do formato: tenta no forte');
+  [r, forte] = await roda('qual que falta eu ver?', diz('status'), diz('pergunta', 'Só o do Messi.'));
+  assert.deepEqual([r.resposta, forte], ['Só o do Messi.', [false, true]], 'pediu qual, não o resumo');
+  [r, forte] = await roda('pode mandar os dois', diz('nada'), diz('aprovar'));
+  assert.deepEqual([r.acao, forte], ['aprovar', [false, true]], 'pedido não fica sem resposta');
+  [r, forte] = await roda('kkkkk valeu', diz('nada'));
+  assert.deepEqual([r.acao, forte], ['nada', [false]]);
+});
+
+test('"cancela" solto: a IA chutou um vídeo já entregue, então pergunta em vez de reagir ❌', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  await limpaFila();
+  P._reset();
+  const { id } = await comPrevia('pc-rev', 'Pênalti');
+  await db.run(`UPDATE patrick_pedidos SET status = 'entregue', entregue_em = CURRENT_TIMESTAMP WHERE id = $1`, [id]);
+  iaDiz(t, { acao: 'cancelar', pedidos: [id] });
+  await manda(msg({ de: DELE, texto: 'cancela' }));
+  assert.match(ultimoTexto(), /^Qual vídeo\?/);
+  assert.equal(await status(id), 'entregue');
+});
+
+test('assistente: ref sem bruto e sem nome vai com o link, para ele saber qual é', () => {
+  const { retrato } = require('../lib/patrick-assistente');
+  const base = { status: 'coletando', versao: 0, ajustes: [], midias: [], textos: [], criado_em: new Date(), atualizado_em: new Date() };
+  const r = retrato([{ ...base, id: 1, ref_url: 'https://www.instagram.com/reel/AAA/?x=1' }, { ...base, id: 2, nome: 'Natal', ref_url: 'https://www.instagram.com/reel/BBB/' }]);
+  assert.match(r, /#1: ref sem bruto \|.*link: https:\/\/www\.instagram\.com\/reel\/AAA\/(?: \||$)/m);
+  assert.doesNotMatch(r, /BBB/);
 });
