@@ -17,6 +17,7 @@ let db = null;
 const enviados = []; // { tipo, para, texto?, opts? }
 const citacoes = []; // corpo do sendText que responde uma mensagem
 const textos = new Map(); // texto das mensagens guardadas
+const doBot = new Map(); // documentos que o robô mandou: id → nome
 const guardadas = new Set(); // mensagens que a Evolution ainda tem
 const reacoes = []; // corpo do sendReaction
 let seq = 0;
@@ -32,7 +33,8 @@ before(async () => {
   };
   evo.sendWhatsAppMedia = async (para, b64, opts) => {
     enviados.push({ tipo: 'midia', para, opts, bytes: Buffer.from(b64, 'base64').length });
-    return { key: { id: `BOTM${++seq}` } };
+    if (opts.mediatype === 'document') doBot.set(`BOTM${seq + 1}`, opts.fileName);
+      return { key: { id: `BOTM${++seq}` } };
   };
   process.env.EVOLUTION_URL = 'http://evo.teste';
   process.env.EVOLUTION_API_KEY = 'x';
@@ -52,7 +54,7 @@ before(async () => {
     }
     if (String(url).startsWith('http://evo.teste/chat/findMessages/')) {
       const id = JSON.parse(opts.body).where.key.id;
-      const records = guardadas.has(id) ? [{ key: { id, remoteJid: GRUPO, fromMe: false, participant: PATRICK_LID }, message: { conversation: textos.get(id) || '' } }] : [];
+      const records = doBot.has(id) ? [{ key: { id, remoteJid: GRUPO, fromMe: true }, message: { documentMessage: { fileName: doBot.get(id) } } }] : guardadas.has(id) ? [{ key: { id, remoteJid: GRUPO, fromMe: false, participant: PATRICK_LID }, message: { conversation: textos.get(id) || '' } }] : [];
       return new Response(JSON.stringify({ messages: { records } }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     return fetchReal(url, opts);
@@ -1027,7 +1029,12 @@ test('pedir o bruto: responde a mensagem do bruto com um ponto e não mexe no pe
 
   // com a mensagem ainda na Evolution, cita a original; e pelo número, sem responder nada
   guardadas.add(bruto);
+  const nc = citacoes.length;
   await manda(msg({ de: M, texto: `manda o bruto do ${p0.id}` }));
+  assert.equal(citacoes.length, nc, '"manda" envia o arquivo de novo');
+  assert.equal(enviados.at(-1).opts.fileName, 'IMG_1086.MOV');
+  assert.equal(enviados.at(-1).opts.mediatype, 'document');
+  await manda(msg({ de: M, texto: `responde o bruto do ${p0.id}` }));
   c = citacoes.at(-1);
   assert.equal(c.quoted.key.id, bruto);
   assert.equal(c.quoted.message, undefined);
@@ -1035,6 +1042,9 @@ test('pedir o bruto: responde a mensagem do bruto com um ponto e não mexe no pe
   await manda(msg({ de: M, texto: 'manda o bruto' }));
   assert.equal(citacoes.length, n);
   assert.match(ultimoTexto(), /De qual vídeo/);
+  await manda(msg({ de: M, texto: `cadê o bruto do ${p0.id}` }));
+  assert.equal(citacoes.length, n + 1, '"cadê" marca a original');
+  citacoes.pop();
 
   // o Patrick pedindo não aciona; o nome do final vem do PC
   await manda(msg({ de: PATRICK_LID, texto: 'manda o bruto', cita: antes.previa_msg_id }));
@@ -1051,10 +1061,10 @@ test('quantos vídeos faltam: responde com a lista e não mexe em pedido nenhum'
     'o que falta?', 'E aí, quanto falta pra acabar', 'status', 'fila?']) assert.equal(perguntaFalta(x), true, x);
   for (const x of ['ainda ta faltando videos do patrick', 'faltou o emoji no fim', 'aprovado', 'SÓ FALTAM 11 GOLS PRO ROBOZÃO', 'manda o bruto', 'tira o texto da fila de cima'])
     assert.equal(perguntaFalta(x), false, x);
-  assert.equal(textoFalta([]), '🎬 *Não falta nenhum vídeo* pra eu fazer');
+  assert.equal(textoFalta([]), '🎬 Fila vazia');
   assert.equal(
     textoFalta([{ id: 47, status: 'coletando' }, { id: 118, status: 'previa' }, { id: 129, status: 'montando' }, { id: 130, status: 'previa' }, { id: 134, status: 'ajustar' }, { id: 145, status: 'solto' }]),
-    '🎬 *Faltam 2 vídeos* pra eu terminar\n• Montando agora: #129\n• Com ajuste na fila: #134\n👀 2 prévias esperando o ✅: #118, #130\n🎥 Ref sem bruto: #47\n❓ 1 bruto ainda sem ref'
+    '🎬 2 na fila\n👀 2 prévias esperando ✅\n🎥 1 ref sem bruto\n❓ 1 bruto sem ref'
   );
   if (!banco) return t.skip('sem TEST_DATABASE_URL');
   const M = `${MATEUS}@s.whatsapp.net`;
@@ -1063,7 +1073,7 @@ test('quantos vídeos faltam: responde com a lista e não mexe em pedido nenhum'
   const p0 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
   await manda(msg({ de: PATRICK_LID, doc: 'IMG_F.MOV', cita: link }));
   await manda(msg({ de: M, texto: 'quantos vídeos faltam pra terminar?' }));
-  assert.equal(ultimoTexto(), `🎬 *Falta 1 vídeo* pra eu terminar\n• Na fila: #${p0.id}`);
+  assert.equal(ultimoTexto(), '🎬 1 na fila');
   assert.equal((await pedido(p0.id)).textos.length, 0, 'a pergunta não vira recado do pedido');
   P._setTranscrever(async () => 'Quantos vídeos faltam?');
   const n = enviados.length;
@@ -1097,6 +1107,8 @@ test('pedir a ref: marca a mensagem do link; o que tinha virado ajuste sai da fi
   textos.set(link, url);
   await manda(msg({ de: M, texto: 'manda a ref desse', cita: previa }));
   assert.equal(citacoes.at(-1).quoted.key.id, link);
+  assert.equal(citacoes.at(-1).text, url, '"manda" envia o link de novo');
+  await manda(msg({ de: M, texto: 'responde a ref desse', cita: previa }));
   assert.equal(citacoes.at(-1).text, '.');
   textos.set(link, `https://www.instagram.com/reel/OUTRA/ ${url}`);
   await manda(msg({ de: M, texto: 'manda a ref desse', cita: previa }));
@@ -1132,8 +1144,10 @@ test('assistente: retrato com as contas prontas e leitura da saída da IA', () =
   assert.match(t, /Refs sem bruto: 1 \(#2\)/);
   assert.match(t, /#1 "Natal": PRONTO, final entregue, versão 2 \| chegou 21\/12 22:00 \| entregue 22\/12 22:30 \| ref https:\/\/x\/reel\/A\/ \| bruto A\.MOV \| sobre: ceia/);
   assert.match(t, /ajustes pedidos: \(23\/12 02:10\) "tira o emoji"/);
-  assert.deepEqual(lerSaida('ACAO: pergunta\nPEDIDOS: 1, #2\nRESPOSTA: Saiu "hoje"\n- #1'), { acao: 'pergunta', pedidos: [1, 2], resposta: 'Saiu "hoje"\n- #1' });
-  assert.deepEqual(lerSaida('ACAO: nada\nPEDIDOS:\nRESPOSTA:'), { acao: 'nada', pedidos: [], resposta: '' });
+  assert.deepEqual(lerSaida('ACAO: pergunta\nPEDIDOS: 1, #2\nRESPOSTA: Saiu "hoje"\n- #1'), { acao: 'pergunta', enviar: false, pedidos: [1, 2], resposta: 'Saiu "hoje"\n- #1' });
+  assert.deepEqual(lerSaida('ACAO: nada\nPEDIDOS:\nRESPOSTA:'), { acao: 'nada', enviar: false, pedidos: [], resposta: '' });
+  assert.deepEqual(lerSaida('ACAO: ref\nMODO: enviar\nPEDIDOS: 3\nRESPOSTA:'), { acao: 'ref', enviar: true, pedidos: [3], resposta: '' });
+  assert.deepEqual(lerSaida('ACAO: previa\nMODO:\nPEDIDOS: 3, 4\nRESPOSTA:'), { acao: 'previa', enviar: false, pedidos: [3, 4], resposta: '' });
   assert.equal(lerSaida('não sei'), null);
 });
 
@@ -1188,7 +1202,7 @@ test('assistente no grupo: pergunta é respondida, ajuste segue ajuste, e palpit
   await manda(msg({ de: M, texto: 'sobe a música', cita }));
   assert.deepEqual(await estado(), ['ajustar', 3]);
   await manda(msg({ de: M, texto: 'quantos vídeos faltam?' }));
-  assert.match(ultimoTexto(), /Falta 1 vídeo/);
+  assert.match(ultimoTexto(), /1 na fila/);
   const n = vistos.length;
   P._setEntender(async (o) => { vistos.push(o); return null; });
   await manda(msg({ de: PATRICK_LID, texto: 'quando sai o meu?', cita }));
@@ -1196,4 +1210,40 @@ test('assistente no grupo: pergunta é respondida, ajuste segue ajuste, e palpit
   await manda(msg({ de: M, texto: 'aprovado', cita }));
   assert.equal((await estado())[0], 'aprovado');
   assert.equal(vistos.length, n);
+});
+
+test('manda a prévia e o final de novo: a prévia reenviada aprova a mesma versão', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  const M = `${MATEUS}@s.whatsapp.net`;
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado')`);
+  const link = await manda(msg({ de: M, texto: 'https://www.instagram.com/reel/REENVIA/' }));
+  const p0 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(msg({ de: PATRICK_LID, doc: 'IMG_V.MOV', cita: link }));
+  await envelhece(p0.id);
+  await P.proximo('pc-re');
+  await P.previa(p0.id, 'pc-re', Buffer.from('mp4'));
+  const velha = (await pedido(p0.id)).previa_msg_id;
+  P._setEntender(async () => ({ acao: 'previa', enviar: true, pedidos: [p0.id], resposta: '' }));
+  t.after(() => P._setEntender(async () => null));
+  await manda(msg({ de: M, texto: 'me manda as previas que estão esperando' }));
+  const e = enviados.at(-1);
+  assert.equal(e.opts.mediatype, 'video');
+  assert.match(e.opts.caption, /^🎬 Prévia #\d+ · ✅ aprova/);
+  let p = await pedido(p0.id);
+  assert.equal(p.status, 'previa');
+  const nova = Object.keys(p.previas).find((x) => x !== velha);
+  assert.equal(p.previas[nova], 1);
+  await manda(reacao({ de: MATEUS, alvo: nova, emoji: '✅' }));
+  assert.equal((await pedido(p0.id)).status, 'aprovado');
+  P._setEntender(async () => ({ acao: 'final', enviar: true, pedidos: [p0.id], resposta: '' }));
+  await manda(msg({ de: M, texto: `me envia o final do ${p0.id}` }));
+  assert.match(ultimoTexto(), /ainda não tem final/);
+  await P.proximo('pc-re');
+  await P.final(p0.id, 'pc-re', Buffer.from('mp4'), '23-12 Natal.mp4');
+  assert.equal((await pedido(p0.id)).status, 'entregue');
+  const antes = enviados.length;
+  await manda(msg({ de: M, texto: 'manda o final desse', cita: nova }));
+  assert.equal(enviados.length, antes + 1);
+  assert.equal(enviados.at(-1).opts.mediatype, 'document');
+  assert.equal(enviados.at(-1).opts.fileName, '23-12 Natal.mp4');
 });
