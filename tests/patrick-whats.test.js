@@ -1101,7 +1101,7 @@ test('pedir a ref: marca a mensagem do link; o que tinha virado ajuste sai da fi
 
   // a Evolution não tem mais a mensagem: vai o link escrito
   await manda(msg({ de: M, texto: 'manda a ref desse', cita: previa }));
-  assert.equal(ultimoTexto(), `Ref do #${p0.id}: ${url}`);
+  assert.equal(ultimoTexto(), url);
 
   guardadas.add(link);
   textos.set(link, url);
@@ -1345,4 +1345,72 @@ test('❌ do Mateus descarta o vídeo ou a ref sem mensagem; tirar o ❌ desfaz'
   await manda(reacao({ de: MATEUS, alvo: b2, emoji: '❌' }));
   assert.equal(await st(c.id), 'novo');
   assert.match(ultimoTexto(), /Esse bruto está em 2 vídeos/);
+});
+
+test('três grupos: prévia na revisão, final nos prontos, resposta onde ele falou', async (t) => {
+  if (!banco) return t.skip('sem TEST_DATABASE_URL');
+  const REV = '120363000000000002@g.us';
+  const PRO = '120363000000000003@g.us';
+  const M = `${MATEUS}@s.whatsapp.net`;
+  const em = (m, g) => { m.body.data.key.remoteJid = g; return m; };
+  await P.salvarConfig({ revisao: REV, prontos: PRO });
+  t.after(() => P.salvarConfig({ revisao: '', prontos: '' }));
+  assert.equal((await P.lerConfig(true)).grupo, GRUPO, 'o principal continua');
+  await db.run(`UPDATE patrick_pedidos SET status = 'cancelado' WHERE status NOT IN ('entregue', 'cancelado', 'juntado')`);
+
+  const url = 'https://www.instagram.com/reel/TRESGRUPOS/';
+  const link = await manda(msg({ de: M, texto: url }));
+  guardadas.add(link);
+  textos.set(link, url);
+  const bruto = await manda(msg({ de: M, doc: 'IMG_G.MOV', cita: link }));
+  const p0 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  assert.equal(p0.midias[0].grupo, GRUPO);
+  await envelhece(p0.id);
+  await P.proximo('pc-g');
+  await P.previa(p0.id, 'pc-g', Buffer.from('mp4'));
+  assert.equal(enviados.at(-1).para, REV);
+  const { previa_msg_id: previa } = await pedido(p0.id);
+
+  await manda(em(msg({ de: M, texto: 'quantos vídeos faltam?' }), REV));
+  assert.equal(enviados.at(-1).para, REV);
+  await manda(msg({ de: M, texto: 'quantos vídeos faltam?' }));
+  assert.equal(enviados.at(-1).para, GRUPO, 'responde onde ele perguntou');
+
+  // "manda a ref" na revisão: o link vai para lá; "marca o bruto" marca no grupo em que o bruto está
+  const nc = citacoes.length;
+  await manda(em(msg({ de: M, texto: 'manda a ref desse', cita: previa }), REV));
+  assert.deepEqual([enviados.at(-1).para, enviados.at(-1).texto, citacoes.length], [REV, url, nc]);
+  await manda(em(msg({ de: M, texto: 'marca o bruto', cita: previa }), REV));
+  assert.equal(citacoes.at(-1).number, GRUPO);
+  assert.equal(citacoes.at(-1).quoted.key.id, bruto);
+
+  // texto solto na revisão é conversa, não observação da ref que acabou de chegar
+  await manda(msg({ de: M, texto: 'https://www.instagram.com/reel/TRESB/' }));
+  const p1 = await db.get(`SELECT * FROM patrick_pedidos ORDER BY id DESC LIMIT 1`);
+  await manda(em(msg({ de: M, texto: 'boa, esse ficou zica' }), REV));
+  assert.equal((await pedido(p1.id)).textos.length, 0);
+
+  // ajuste e ✅ na revisão; o final sai nos prontos e a ref ganha ✅
+  await manda(em(msg({ de: M, texto: 'sobe a música', cita: previa }), REV));
+  assert.equal((await pedido(p0.id)).status, 'ajustar');
+  await envelhece(p0.id);
+  await P.proximo('pc-g');
+  await P.previa(p0.id, 'pc-g', Buffer.from('mp4'));
+  await manda(em(reacao({ de: MATEUS, alvo: (await pedido(p0.id)).previa_msg_id, emoji: '✅' }), REV));
+  assert.equal((await pedido(p0.id)).status, 'aprovado');
+  await P.proximo('pc-g');
+  await P.final(p0.id, 'pc-g', Buffer.from('mp4'), '23-12 Grupo.mp4');
+  assert.equal(enviados.at(-1).para, PRO);
+  assert.ok(reagiuEm(link, '✅'), 'ref entregue fica com ✅');
+
+  // bruto sem ref: a pergunta sai no grupo dos brutos
+  await manda(msg({ de: M, doc: 'IMG_SOLTO.MOV' }));
+  await db.run(`UPDATE patrick_pedidos SET atualizado_em = CURRENT_TIMESTAMP - interval '5 minutes'`);
+  const job = await P.proximo('pc-g');
+  await P.casar('pc-g', [{ solto: job.soltos[0].id, pedido: null, motivo: 'não achei' }]);
+  assert.equal(enviados.at(-1).para, GRUPO);
+  // grupo desconhecido continua ignorado
+  const n = enviados.length;
+  await manda(em(msg({ de: M, texto: 'quantos vídeos faltam?' }), '120363000000000009@g.us'));
+  assert.equal(enviados.length, n);
 });

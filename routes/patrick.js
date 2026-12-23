@@ -17,10 +17,11 @@
  * POST /api/patrick/pedidos/:id/final          bytes do mp4 → arquivo no grupo (sem legenda), status entregue
  * GET  /api/patrick/pedidos/:id/midia/:n       reserva: mídia pela Evolution (até 60 MB)
  * GET  /api/patrick/pedidos                    últimos pedidos
- * GET  /api/patrick/config | POST /config      { grupo, mateus, patrick }
+ * GET  /api/patrick/config | POST /config      { grupo, revisao, prontos, mateus, patrick }
  * POST /api/patrick/config/auto                { grupo }  Mateus, Jarvis e Patrick achados no próprio grupo
  * GET  /api/patrick/grupos?q=                  grupos do número do Jarvis (pra achar o id do grupo)
  * POST /api/patrick/grupo/criar                { assunto, participantes }
+ * POST /api/patrick/grupo/separar              cria os grupos de revisão e de prontos (só com o Mateus) e liga
  * POST /api/patrick/grupo/avisar               { texto }
  * POST /api/patrick/grupo/descricao            { texto }
  */
@@ -131,6 +132,8 @@ router.post('/config/auto', express.json({ limit: '2kb' }), rota(async (req) => 
 
 router.get('/grupos', rota(async (req) => ({ grupos: await P.grupos(req.query.q) })));
 router.post('/grupo/criar', express.json({ limit: '8kb' }), rota(async (req) => P.criarGrupo(req.body?.assunto, req.body?.participantes)));
+// Refs e brutos | revisão | prontos: cria os que faltam e liga na config
+router.post('/grupo/separar', rota(async () => P.separarGrupos()));
 router.post('/grupo/avisar', express.json({ limit: '8kb' }), rota(async (req) => P.avisarGrupo(req.body?.texto)));
 router.post('/grupo/descricao', express.json({ limit: '8kb' }), rota(async (req) => P.descricaoGrupo(req.body?.texto)));
 
