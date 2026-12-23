@@ -338,6 +338,11 @@ async function gerarRecorrentesHoje() {
   }
 }
 sched('5 0 * * *', runCron('recorrentes', gerarRecorrentesHoje));
+
+// Grupos do Patrick: o que chegou com o servidor reiniciando (deploy) é lido depois. recuperar() nunca lança.
+const recuperarPatrick = () => require('./lib/patrick-whats').recuperar();
+sched('3-59/5 * * * *', runCron('patrick-recuperar', recuperarPatrick));
+if (CRONS_ENABLED) setTimeout(recuperarPatrick, 60 * 1000);
 if (CRONS_ENABLED) setTimeout(gerarRecorrentesHoje, 3000); // Executa 3s apos servidor iniciar
 
 // Persiste agregados do dia em task_historico (23:55 BRT) + reforço de ontem às 0:10

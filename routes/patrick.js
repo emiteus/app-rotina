@@ -2,7 +2,7 @@
  * Pedidos do Patrick (grupo do WhatsApp → PC do Mateus). Só o PC pareado do Jarvis, pelo token de aparelho
  * (o mesmo de /api/jarvis-device/avisar e /enviar). Lógica em lib/patrick-whats.js.
  *
- * GET  /api/patrick/proximo                    → { pedido } (null = nada a fazer); tarefa montar | exportar | casar
+ * GET  /api/patrick/proximo                    → { pedido } (null = nada a fazer); tarefa montar | exportar | casar. ?so=exportar = só o final aprovado
  * POST /api/patrick/liberar                    PC religou: o que estava com ele (montando/exportando/casando) volta pra fila na hora
  * POST /api/patrick/casar                      { resultados: [{ solto, pedido|null, motivo }], lances?: [{ lance, patrick }], erro? }  brutos soltos → pedidos
  * POST /api/patrick/lance                      { lance, patrick, fora? }  dois brutos sem ref → pedido de formato 'lance'
@@ -13,7 +13,7 @@
  * POST /api/patrick/pedidos/:id/dados          { nome?, resumo? }  assunto do vídeo, para o assistente do grupo
  * POST /api/patrick/pedidos/:id/erro           { nota }            não deu: avisa no grupo
  * POST /api/patrick/pedidos/:id/alternativa    { texto, legenda }  PC pede outra versão pro Mateus escolher (a anterior segue aprovável)
- * POST /api/patrick/pedidos/:id/previa         bytes do mp4 → vídeo no grupo, status previa
+ * POST /api/patrick/pedidos/:id/previa         bytes do mp4 → vídeo no grupo, status previa. x-headline (lance), x-mudei (o que o ajuste mudou)
  * POST /api/patrick/pedidos/:id/final          bytes do mp4 → arquivo no grupo (sem legenda), status entregue
  * GET  /api/patrick/pedidos/:id/midia/:n       reserva: mídia pela Evolution (até 60 MB)
  * GET  /api/patrick/pedidos                    últimos pedidos
@@ -67,7 +67,17 @@ const bytes = (req) => {
   return buf;
 };
 
-router.get('/proximo', rota(async (req) => ({ pedido: await P.proximo(req.device.id) })));
+/** Texto com acento chega no cabeçalho com encodeURIComponent. */
+const cabecalho = (req, nome) => {
+  const v = String(req.get(nome) || '');
+  try {
+    return decodeURIComponent(v);
+  } catch (_) {
+    return v;
+  }
+};
+
+router.get('/proximo', rota(async (req) => ({ pedido: await P.proximo(req.device.id, { so: req.query.so }) })));
 
 router.post('/pedidos/:id/sinal', express.json({ limit: '16kb' }), rota(async (req) => {
   await P.sinal(req.params.id, req.device.id, req.body || {});
@@ -112,13 +122,13 @@ router.post('/casar', express.json({ limit: '64kb' }), rota(async (req) => P.cas
 router.post(
   '/pedidos/:id/previa',
   express.raw({ type: 'application/octet-stream', limit: '40mb' }),
-  rota(async (req) => P.previa(req.params.id, req.device.id, bytes(req), decodeURIComponent(String(req.get('x-arquivo') || '')), decodeURIComponent(String(req.get('x-headline') || ''))))
+  rota(async (req) => P.previa(req.params.id, req.device.id, bytes(req), cabecalho(req, 'x-arquivo'), cabecalho(req, 'x-headline'), cabecalho(req, 'x-mudei')))
 );
 
 router.post(
   '/pedidos/:id/final',
   express.raw({ type: 'application/octet-stream', limit: '95mb' }),
-  rota(async (req) => P.final(req.params.id, req.device.id, bytes(req), decodeURIComponent(String(req.get('x-arquivo') || ''))))
+  rota(async (req) => P.final(req.params.id, req.device.id, bytes(req), cabecalho(req, 'x-arquivo')))
 );
 
 router.get('/pedidos/:id/midia/:n', rota(async (req, res) => {
