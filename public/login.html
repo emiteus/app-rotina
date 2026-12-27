@@ -128,13 +128,16 @@
   </div>
 
   <script>
+    // Página que pediu o login (só as nossas, da lista)
+    const depois = ['/refs/'].find((p) => p === new URLSearchParams(location.search).get('volta'));
+
     // Verifica se ja esta autenticado
     async function verificarAuth() {
       try {
         const res = await fetch('/api/auth/check');
         const data = await res.json();
         if (data.authenticated) {
-          window.location.href = '/index.html';
+          window.location.href = depois || '/index.html';
         }
       } catch (err) {
         console.error('Erro ao verificar autenticacao:', err);
@@ -165,7 +168,7 @@
         const data = await res.json();
 
         if (res.ok) {
-          window.location.href = '/';
+          window.location.href = depois || '/';
         } else {
           erroEl.textContent = data.erro || 'Erro ao fazer login';
           erroEl.classList.add('show');

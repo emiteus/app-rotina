@@ -137,6 +137,8 @@ router.get('/pedidos/:id/midia/:n', rota(async (req, res) => {
   res.send(buf);
 }));
 
+router.use('/painel', require('./patrick-refs').pc);
+
 router.get('/pedidos', rota(async (req) => ({ pedidos: await P.listar(req.query.limite) })));
 
 router.get('/config', rota(async () => ({ config: await P.lerConfig(true), desconhecidos: P.desconhecidos() })));

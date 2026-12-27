@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Refs do Patrick</title>
+<meta name="theme-color" content="#0e1210">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="refs.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-192.png">
+<meta name="apple-mobile-web-app-title" content="Refs Patrick">
+</head>
+<body>
+<header class="lado"><h1>Refs do Patrick</h1></header>
+<nav><div class="lado" role="tablist" aria-label="Refs">
+  <button role="tab" data-aba="ver">Para avaliar<span></span></button>
+  <button role="tab" data-aba="aprovada">Aprovadas<span></span></button>
+  <button role="tab" data-aba="reprovada">Reprovadas<span></span></button>
+</div></nav>
+<main class="lado"><p class="vazio" id="vazio" hidden></p><div id="grade"></div></main>
+<div id="aviso" role="status" aria-live="polite"><span></span><button type="button" hidden>Desfazer</button></div>
+
+<template id="molde"><article class="cartao">
+  <div class="tela"><video preload="none" playsinline loop></video><button class="toca" type="button"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M1 1.5v21L19 12z"/></svg></button><span class="dura"></span><input type="range" min="0" max="1000" value="0" aria-label="Posição do vídeo"></div>
+  <div class="corpo"><h2></h2><p class="assunto"></p><p class="meta"></p><div class="sinais"></div><div class="acoes"></div></div>
+</article></template>
+
+<script src="refs.js"></script>
+</body>
+</html>

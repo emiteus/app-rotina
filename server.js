@@ -214,6 +214,7 @@ app.use('/api/relatorios', requireAuth, relatoriosRouter);
 app.use('/api/push', requireAuth, pushRouter);
 app.use('/api/ia', requireAuth, iaRouter);
 app.use('/api/audit', requireAuth, require('./routes/audit'));
+app.use('/api/patrick-refs', requireAuth, require('./routes/patrick-refs').dono);
 
 // Jarvis no celular (Fase 5.5 MCU): página pública; o acesso é o token do aparelho, guardado nela.
 // Tranca a página: só script/estilo daqui, conexão só com este servidor, sem iframe.
@@ -231,6 +232,12 @@ app.use('/jarvis/', (req, res, next) => {
   next();
 });
 
+// Painel de refs do Patrick: a página não tem dado nenhum; o que ela mostra vem de /api/patrick-refs, que pede o login
+app.use('/refs/', (_req, res, next) => {
+  res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  next();
+});
+
 // Arquivos estaticos (index.html nao requer auth, auth.js vai verificar)
 app.use(express.static('public', {
   setHeaders(res, filePath) {
@@ -244,7 +251,7 @@ app.use(express.static('public', {
 if (!fs.existsSync('./data')) fs.mkdirSync('./data');
 
 // Inicializa BD
-initDB().then(async () => {
+const bancoPronto = initDB().then(async () => {
   try {
     const { ensureDevUser } = require('./lib/tenant');
     await ensureDevUser();
@@ -264,6 +271,9 @@ initDB().then(async () => {
     console.error('[Historico]', err.message);
   }
 });
+
+// Refs aprovadas que um reinício deixou no meio do caminho
+bancoPronto.then(() => require('./lib/patrick-refs').agendar());
 
 // HTML principal
 app.get('/', (req, res) => {
