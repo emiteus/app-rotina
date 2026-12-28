@@ -24,6 +24,14 @@ jobs:
       - name: Install deps
         run: npm ci
 
+      # Sem isto o electron-builder envia os arquivos em paralelo e cria duas releases com a mesma tag,
+      # uma delas sem o instalador: a atualizacao automatica para de funcionar.
+      - name: Criar a release antes de enviar os arquivos
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "${GITHUB_REF_NAME#v}" --notes ""
+
       - name: Build + publish (electron-builder)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
