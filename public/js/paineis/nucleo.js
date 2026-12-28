@@ -103,7 +103,6 @@ export function montar(raiz) {
     <div class="n-foco" data-de="tarefas"></div>
     <div class="n-corpo">
       <section class="n-saldo" data-de="dinheiro"><h2 class="rot">Saldo total</h2><p class="num" data-valor></p><p class="fluxo"></p><div class="gasto-dia"></div></section>
-      <section class="n-ofensiva" data-de="ranking"><h2 class="rot">Ofensiva</h2><div></div></section>
       <section class="n-habitos" data-de="habitos"><h2 class="rot">Hábitos</h2><div></div></section>
       <section class="n-tarefas" data-de="tarefas"><h2 class="rot">Hoje <button type="button" ${m.irPara('tarefas')}>Ver tarefas</button></h2><div></div></section>
       <section class="n-grafico" data-de="historico"><h2 class="rot">Tarefas concluídas</h2><p class="num"></p><div class="filtros"></div><div class="graf"></div></section>
@@ -310,7 +309,6 @@ export function montar(raiz) {
       contar($('.n-saldo .num'), d.saldo, m.dinheiro);
       pintar($('.n-saldo .fluxo'), m.entradasSaidas(d));
       pintar($('.n-saldo .gasto-dia'), m.barrasGasto(d));
-      pintar($('.n-ofensiva div'), m.rivais(d) + `<p class="nota">${m.fraseOfensiva(d)}</p>`);
       pintar($('.n-habitos div'), m.habitos(d));
       pintar($('.n-tarefas div'), m.listaTarefas(d));
       contar($('.n-grafico .num'), d.hFeitas, (v) => `${Math.round(v)} <small>${d.hTaxa}% de conclusão</small>`);

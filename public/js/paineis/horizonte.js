@@ -120,11 +120,10 @@ export function montar(raiz) {
     <div class="z-grade">
       <section class="z v-saldo" data-de="dinheiro"><h2 class="rot">Saldo total</h2><p class="num" data-valor></p><p class="fluxo"></p><div class="gasto-dia"></div></section>
       <section class="z v-dia" data-de="tarefas"><h2 class="rot">Hoje</h2><div class="z-anel"></div></section>
-      <section class="z v-ofensiva" data-de="ranking"><h2 class="rot">Ofensiva</h2><div></div></section>
+      <button type="button" class="z v-das" data-de="pj" ${m.irPara('financeiro', 'fin-pj')} data-foco="das"></button>
       <section class="z v-tarefas" data-de="tarefas"><h2 class="rot">Tarefas <button type="button" ${m.irPara('tarefas')}>Ver todas</button></h2><div></div></section>
       <section class="z v-grafico" data-de="historico"><h2 class="rot">Tarefas concluídas</h2><p class="num"></p><div class="filtros"></div><div class="graf"></div></section>
       <section class="z v-habitos" data-de="habitos"><h2 class="rot">Hábitos</h2><div></div></section>
-      <button type="button" class="z v-das" data-de="pj" ${m.irPara('financeiro', 'fin-pj')} data-foco="das"></button>
       <section class="z v-metas" data-de="metas"><h2 class="rot">Metas <button type="button" ${m.irPara('financeiro', 'fin-metas')}>Ver metas</button></h2><div></div></section>
       <section class="z v-alertas" data-de="alertas"><h2 class="rot">Alertas <button type="button" ${m.irPara('financeiro')}>Ver gastos</button></h2><div></div></section>
     </div>`;
@@ -269,7 +268,6 @@ export function montar(raiz) {
       requestAnimationFrame(() => { anel.querySelector('.v').style.strokeDashoffset = VOLTA * (1 - d.pct / 100); });
       contar(anel.querySelector('b'), d.pct, (v) => `${Math.round(v)}<small>%</small>`);
       anel.querySelector('span').textContent = d.total ? `${d.feitas} de ${d.total}` : 'livre';
-      pintar($('.v-ofensiva div'), m.rivais({ ...d, jogadores: d.jogadores.slice(0, 3) }) + `<p class="nota">${m.fraseOfensiva(d)}</p>`);
       pintar($('.v-tarefas div'), m.listaTarefas(d));
       contar($('.v-grafico .num'), d.hFeitas, (v) => `${Math.round(v)} <small>${d.hTaxa}% de conclusão</small>`);
       pintar($('.v-grafico .filtros'), m.filtrosGrafico(d));

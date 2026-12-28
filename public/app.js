@@ -4031,11 +4031,7 @@ function handleWebSocketMessage(msg) {
     }
     return;
   }
-  if (tipo === 'ranking-dia') carregarRankingDia();
-  else if (tipo?.startsWith('tarefa-')) {
-    carregarTarefas();
-    carregarRankingDia();
-  }
+  if (tipo?.startsWith('tarefa-')) carregarTarefas();
   else if (tipo?.startsWith('financeiro-')) carregarTransacoes();
   else if (tipo?.startsWith('alarme-')) carregarAlarmes();
   else if (tipo?.startsWith('recorrente-')) carregarRecorrentes();
@@ -4142,7 +4138,6 @@ function saudacao() {
 function onTabActivated(tab) {
   if (tab === 'historico-page') {
     carregarStats();
-    carregarRankingDia();
     if (typeof renderHistorico === 'function') renderHistorico();
   }
   if (tab === 'financeiro') {
@@ -4220,7 +4215,6 @@ async function carregarTarefas() {
     renderHistorico();
     atualizarDashboard();
     atualizarBadgesTarefas(); // Atualizar badges das seções
-    carregarRankingDia();
   } catch (err) {
     console.error('Erro tarefas:', err);
     fonteRespondeu('tarefas', false);
@@ -4250,6 +4244,8 @@ function atualizarBadgesTarefas() {
   if (badgeAmanha) badgeAmanha.textContent = tarefasAmanha;
 }
 
+const ICONE_LAPIS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>';
+
 function renderTaskItemHTML(task) {
   const prioridade = task.prioridade || 'media';
   const categoria = task.categoria || 'geral';
@@ -4267,7 +4263,8 @@ function renderTaskItemHTML(task) {
           <span class="task-cat">${catLabels[categoria] || categoria}</span>
         </div>
       </div>
-      <button type="button" class="btn-delete" onclick="deletarTarefa('${task.id}')" title="Deletar">✕</button>
+      <button type="button" class="btn-editar" onclick="editarTarefa('${task.id}')" title="Editar" aria-label="Editar ${escapeHtml(task.titulo)}">${ICONE_LAPIS}</button>
+      <button type="button" class="btn-delete" onclick="deletarTarefa('${task.id}')" title="Deletar" aria-label="Deletar ${escapeHtml(task.titulo)}">✕</button>
     </li>`;
 }
 
@@ -4463,6 +4460,108 @@ async function marcarTarefa(id, concluida) {
   } catch (err) {
     toast('Erro ao atualizar', 'error');
   }
+}
+
+// ==================== Editar tarefa e recorrente ====================
+function abrirEdicao({ titulo, item, meio, salvar }) {
+  fecharEdicao();
+  const opcoes = (lista, atual) => lista.map(([v, n]) => `<option value="${v}" ${v === atual ? 'selected' : ''}>${n}</option>`).join('');
+  const antes = document.activeElement;
+  const o = document.createElement('div');
+  o.id = 'edicao-overlay';
+  o.className = 'custom-modal';
+  o.innerHTML = `
+    <form class="modal-content edicao" role="dialog" aria-modal="true" aria-labelledby="edicao-titulo">
+      <div class="modal-header"><h2 id="edicao-titulo">${titulo}</h2>
+        <button type="button" class="modal-close" aria-label="Fechar">✕</button></div>
+      <div class="modal-body edicao-campos">
+        <label class="edicao-largo">Nome<input type="text" name="titulo" value="${escapeHtml(item.titulo)}" maxlength="300" autocomplete="off" required></label>
+        ${meio.antes || ''}
+        <label>Prioridade<select name="prioridade">${opcoes([['alta', 'Alta'], ['media', 'Média'], ['baixa', 'Baixa']], item.prioridade || 'media')}</select></label>
+        <label>Categoria<select name="categoria">${opcoes([['geral', 'Geral'], ['trabalho', 'Trabalho'], ['estudos', 'Estudos'], ['saude', 'Saúde'], ['pessoal', 'Pessoal']], item.categoria || 'geral')}</select></label>
+        ${meio.depois || ''}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-secondary" data-cancelar>Cancelar</button>
+        <button type="submit" class="btn-primary">Salvar</button>
+      </div>
+    </form>`;
+  const form = o.querySelector('form');
+  o.fechar = () => { document.removeEventListener('keydown', tecla); o.remove(); if (antes && antes.isConnected) antes.focus({ preventScroll: true }); };
+  const tecla = (e) => { if (e.key === 'Escape') o.fechar(); };
+  document.addEventListener('keydown', tecla);
+  o.addEventListener('pointerdown', (e) => { if (e.target === o) o.fechar(); });
+  o.querySelector('.modal-close').onclick = o.querySelector('[data-cancelar]').onclick = o.fechar;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const dados = Object.fromEntries(new FormData(form));
+    dados.titulo = dados.titulo.trim();
+    if (!dados.titulo) { toast('Digite o nome da tarefa', 'error'); return; }
+    const botao = form.querySelector('[type=submit]');
+    botao.disabled = true;
+    try {
+      if (await salvar(dados, form) !== false) o.fechar();
+    } catch (err) {
+      toast(err.message || 'Não deu para salvar', 'error');
+    } finally { botao.disabled = false; }
+  };
+  document.body.appendChild(o);
+  if (window.matchMedia('(hover: hover)').matches) form.elements.titulo.focus();   // no celular o teclado cobriria o resto
+}
+function fecharEdicao() { document.getElementById('edicao-overlay')?.fechar(); }
+
+async function gravarEdicao(url, dados) {
+  const res = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dados) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).erro || 'Não deu para salvar');
+  return res.json();
+}
+
+function editarTarefa(id) {
+  const t = allTasks.find((x) => x.id === id);
+  if (!t) return;
+  const igual = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const serie = allRecorrentes.find((r) => r.ativa && igual(r.titulo, t.titulo));
+  const nota = serie ? '<label class="edicao-largo edicao-serie"><input type="checkbox" name="serie" checked> Mudar também nos próximos dias</label><p class="edicao-largo edicao-nota">Data e hora valem só para esta.</p>' : '';
+  abrirEdicao({
+    titulo: 'Editar tarefa', item: t,
+    meio: {
+      antes: `<label>Data<input type="date" name="data_reset" value="${String(t.data_reset || '').slice(0, 10)}" required></label>
+        <label>Hora<input type="time" name="hora" value="${String(t.hora || '').slice(0, 5)}"></label>`,
+      depois: nota
+    },
+    salvar: async ({ serie: mudarSerie, hora, ...dados }) => {
+      await gravarEdicao(`/api/tasks/${id}`, { ...dados, hora: hora || null });
+      if (serie && mudarSerie) {
+        const { titulo, prioridade, categoria } = dados;
+        await gravarEdicao(`/api/recorrentes/${serie.id}`, { titulo, prioridade, categoria });
+        carregarRecorrentes();
+      }
+      toast('Tarefa atualizada');
+      carregarTarefas();
+    }
+  });
+}
+
+function editarRecorrente(id) {
+  const r = allRecorrentes.find((x) => String(x.id) === String(id));
+  if (!r) return;
+  const dias = r.dias_semana ? String(r.dias_semana).split(',').map((d) => d.trim()) : r.frequencia === 'semanal' ? ['1'] : ['0', '1', '2', '3', '4', '5', '6'];
+  const nomes = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  abrirEdicao({
+    titulo: 'Editar recorrente', item: r,
+    meio: {
+      depois: `<fieldset class="edicao-largo edicao-dias"><legend>Repetir nos dias</legend>${nomes.map((n, i) =>
+        `<label title="${n}"><input type="checkbox" name="dia" value="${i}" aria-label="${n}" ${dias.includes(String(i)) ? 'checked' : ''}><span>${n[0]}</span></label>`).join('')}</fieldset>`
+    },
+    salvar: async ({ dia, ...dados }, form) => {
+      const escolhidos = new FormData(form).getAll('dia').join(',');
+      if (!escolhidos) { toast('Escolha pelo menos um dia', 'error'); return false; }
+      await gravarEdicao(`/api/recorrentes/${id}`, { ...dados, dias_semana: escolhidos });
+      toast('Recorrente atualizada');
+      carregarRecorrentes();
+      carregarTarefas();
+    }
+  });
 }
 
 async function deletarTarefa(id) {
@@ -5522,234 +5621,6 @@ function renderStats(data) {
   renderHorizontalBars('chart-prioridades', data.prioridades || {}, 'pri');
 }
 
-let _rankingDiaEu = null;
-
-async function carregarRankingDia() {
-  const listEl = document.getElementById('dash-ranking-list');
-  const liderEl = document.getElementById('dash-ranking-lider');
-  try {
-    const res = await fetch('/api/ranking/dia');
-    if (!res.ok) throw new Error('ranking');
-    const data = await res.json();
-    const jogadores = data.jogadores || [];
-    const eu = jogadores.find((j) => j.eu) || null;
-    _rankingDiaEu = eu;
-    fonteRespondeu('ranking', true);
-    avisarPaineis({ ranking: data });
-    if (typeof atualizarTopbarJornada === 'function') {
-      atualizarTopbarJornada(eu ? eu.concluidas : 0, eu ? eu.total : 0, { ranking: true });
-    }
-    if (!listEl) return;
-    if (!jogadores.length) {
-      if (listEl) listEl.innerHTML = '<div class="ranking-empty">Ninguém na ofensiva ainda</div>';
-      if (liderEl) liderEl.textContent = '';
-      return;
-    }
-    if (listEl) {
-      listEl.innerHTML = jogadores.map((j, i) => {
-      const pct = j.total > 0 ? j.pct : 0;
-      const cor = j.cor || '#f97316';
-      const trofeu = i === 0 && j.concluidas > 0 ? ' 🏆' : '';
-      const euCls = j.eu ? ' ranking-row-eu' : '';
-      return `<div class="ranking-row${euCls}">
-        <div class="ranking-row-head">
-          <span class="ranking-nome" style="--rank-cor:${cor}">${escapeHtml(j.nome)}${trofeu}</span>
-          <span class="ranking-score"><span class="ranking-pct">${pct}%</span><span class="ranking-qty">${j.concluidas}/${j.total}</span></span>
-        </div>
-        <div class="ranking-bar"><div class="ranking-bar-fill" style="width:${pct}%; background:${cor}"></div></div>
-      </div>`;
-    }).join('');
-    }
-    if (liderEl) {
-      const l = data.lider;
-      const euLider = jogadores[0]?.eu;
-      if (!l) liderEl.textContent = '';
-      else if (l.empate) liderEl.textContent = 'Empate na liderança';
-      else if (l.diffPct > 0 && l.nome) {
-        const diffTxt = l.diffPct === 1 ? '1 ponto na frente' : `${l.diffPct} pontos na frente`;
-        liderEl.textContent = euLider ? `Você está ${diffTxt}` : `${l.nome} está ${diffTxt}`;
-      } else liderEl.textContent = '';
-    }
-  } catch (err) {
-    fonteRespondeu('ranking', false);
-    if (listEl) listEl.innerHTML = '<div class="ranking-empty">Erro ao carregar ranking</div>';
-    if (liderEl) liderEl.textContent = '';
-  }
-}
-
-let _histOfensivaPeriodo = '30d';
-let _histOfensivaChart = null;
-
-function setHistOfensivaPeriodo(periodo) {
-  _histOfensivaPeriodo = periodo || '30d';
-  document.querySelectorAll('[data-hist-ofensiva]').forEach((btn) => {
-    btn.classList.toggle('active', btn.getAttribute('data-hist-ofensiva') === _histOfensivaPeriodo);
-  });
-  carregarRankingHistorico();
-}
-
-async function carregarRankingHistorico() {
-  const listEl = document.getElementById('hist-ofensiva-list');
-  const resumoEl = document.getElementById('hist-ofensiva-resumo');
-  const canvas = document.getElementById('hist-ofensiva-chart');
-  if (!listEl || !canvas) return;
-
-  listEl.innerHTML = '<div class="ranking-empty">Carregando…</div>';
-  if (resumoEl) resumoEl.textContent = '';
-
-  try {
-    const res = await fetch(`/api/ranking/historico?periodo=${encodeURIComponent(_histOfensivaPeriodo)}`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.erro || 'Erro ao carregar ofensiva');
-
-    renderRankingHistoricoChart(data);
-    renderRankingHistoricoList(data);
-
-    if (resumoEl) {
-      const p = data.periodo || {};
-      const deFmt = p.de ? new Date(`${p.de}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }) : '';
-      const ateFmt = p.ate ? new Date(`${p.ate}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-      const l = data.lider;
-      let extra = '';
-      if (l && l.diffPontos > 0 && l.nome) {
-        const euLider = (data.jogadores || [])[0]?.eu;
-        extra = euLider
-          ? ` · Você lidera com ${l.diffPontos} pts de vantagem`
-          : ` · ${l.nome} lidera (+${l.diffPontos} pts)`;
-      }
-      const hojePts = _rankingDiaEu ? (_rankingDiaEu.pct || 0) : null;
-      const hojeTxt = hojePts != null ? `Hoje: ${hojePts} pts · ` : '';
-      resumoEl.textContent = `${hojeTxt}${deFmt} a ${ateFmt} · ${p.dias || 0} dia(s) no período${extra}`;
-    }
-  } catch (err) {
-    listEl.innerHTML = `<div class="ranking-empty">${escapeHtml(err.message || 'Erro ao carregar')}</div>`;
-    if (_histOfensivaChart) {
-      _histOfensivaChart.destroy();
-      _histOfensivaChart = null;
-    }
-  }
-}
-
-function renderRankingHistoricoChart(data) {
-  const canvas = document.getElementById('hist-ofensiva-chart');
-  if (!canvas) return;
-
-  const jogadores = (data.jogadores || []).filter((j) => j.pontos > 0 || j.dias > 0);
-  if (!jogadores.length) {
-    if (_histOfensivaChart) {
-      _histOfensivaChart.destroy();
-      _histOfensivaChart = null;
-    }
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    return;
-  }
-
-  const labels = jogadores.map((j) => j.nome);
-  const pontos = jogadores.map((j) => j.pontos);
-  const cores = jogadores.map((j) => j.cor || CHART_ACCENT);
-
-  if (_histOfensivaChart) {
-    _histOfensivaChart.data.labels = labels;
-    _histOfensivaChart.data.datasets[0].data = pontos;
-    _histOfensivaChart.data.datasets[0].backgroundColor = cores;
-    _histOfensivaChart.data.datasets[0].borderColor = cores.map((c) => c);
-    _histOfensivaChart.$jogadores = jogadores;
-    _histOfensivaChart.update('default');
-    return;
-  }
-
-  _histOfensivaChart = new Chart(canvas.getContext('2d'), {
-    type: 'bar',
-    data: {
-      labels,
-      datasets: [{
-        label: 'Pontos',
-        data: pontos,
-        backgroundColor: cores,
-        borderColor: cores,
-        borderWidth: 1,
-        borderRadius: 6,
-        maxBarThickness: 36
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          backgroundColor: '#18181B',
-          borderColor: 'rgba(255,255,255,0.08)',
-          borderWidth: 1,
-          titleFont: { family: 'Geist', size: 13, weight: '600' },
-          bodyFont: { family: 'Geist', size: 12 },
-          callbacks: {
-            label(ctx) {
-              const j = (_histOfensivaChart.$jogadores || [])[ctx.dataIndex];
-              if (!j) return `${ctx.parsed.y} pts`;
-              return [
-                `${j.pontos} pts acumulados`,
-                `${j.media_pct}% média · ${j.vitorias} vitória(s)`,
-                `${j.concluidas} tarefa(s) concluída(s)`
-              ];
-            }
-          }
-        }
-      },
-      scales: {
-        x: {
-          grid: { display: false },
-          ticks: { color: '#A1A1AA', font: { family: 'Geist', size: 12 } }
-        },
-        y: {
-          beginAtZero: true,
-          grid: { display: false },
-          border: { display: false },
-          ticks: {
-            color: '#71717A',
-            font: { family: 'Geist', size: 11 },
-            callback: (v) => `${v} pts`
-          },
-          title: {
-            display: true,
-            text: 'Pontos (% do dia somados)',
-            color: '#71717A',
-            font: { family: 'Geist', size: 11, weight: '500' }
-          }
-        }
-      }
-    }
-  });
-  _histOfensivaChart.$jogadores = jogadores;
-}
-
-function renderRankingHistoricoList(data) {
-  const listEl = document.getElementById('hist-ofensiva-list');
-  if (!listEl) return;
-
-  const jogadores = data.jogadores || [];
-  if (!jogadores.length) {
-    listEl.innerHTML = '<div class="ranking-empty">Ninguém pontuou neste período. Conclua tarefas para entrar na ofensiva.</div>';
-    return;
-  }
-
-  const maxPontos = Math.max(...jogadores.map((j) => j.pontos), 1);
-  listEl.innerHTML = jogadores.map((j, i) => {
-    const pctBar = Math.round((j.pontos / maxPontos) * 100);
-    const cor = j.cor || CHART_ACCENT;
-    const trofeu = i === 0 && j.pontos > 0 ? ' 🏆' : '';
-    const eu = j.eu ? ' ranking-row-eu' : '';
-    return `<div class="ranking-row${eu}">
-      <div class="ranking-row-head">
-        <span class="ranking-nome" style="--rank-cor:${cor}">${escapeHtml(j.nome)}${trofeu}</span>
-        <span class="ranking-score"><span class="ranking-pct">${j.pontos} pts</span><span class="ranking-qty">${j.media_pct}% méd · ${j.vitorias} vit.</span></span>
-      </div>
-      <div class="ranking-bar"><div class="ranking-bar-fill" style="width:${pctBar}%; background:${cor}"></div></div>
-    </div>`;
-  }).join('');
-}
-
 let _chartHistoricoFull = [];
 
 function filterHistoricoPorPeriodo(historico, periodo) {
@@ -5994,7 +5865,6 @@ function alternarTipoGrafico(tipo) {
 
   // Re-renderizar o gráfico com o novo tipo
   carregarStats();
-  carregarRankingDia();
 }
 
 function renderHorizontalBars(targetId, dataObj, type) {
@@ -6359,8 +6229,8 @@ function enviarNotificacao(titulo, opcoes = {}) {
   }
 
   const notifOpcoes = {
-    icon: '/favicon.ico',
-    badge: '/favicon.ico',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
     ...opcoes
   };
 
@@ -6417,7 +6287,6 @@ function recarregarDadosUsuario() {
   carregarBancos().then(() => carregarTransacoes());
   carregarAlarmes();
   carregarStats();
-  carregarRankingDia();
   carregarRecorrentes();
   carregarEventos();
   carregarDashboardExtras();
@@ -6751,38 +6620,28 @@ function atualizarDashboard() {
   avisarPaineis();
 }
 
-function atualizarTopbarJornada(concluidas, total, opts) {
+function atualizarTopbarJornada(concluidas, total) {
   const fill = document.getElementById('topbar-journey-fill');
   const valueEl = document.getElementById('topbar-journey-value');
   const weekEl = document.getElementById('topbar-journey-week');
   const journeyEl = document.getElementById('topbar-journey');
   if (!fill) return;
 
-  const usarRanking = opts && opts.ranking;
   let c = concluidas;
   let t = total;
-  if (usarRanking && _rankingDiaEu) {
-    c = _rankingDiaEu.concluidas;
-    t = _rankingDiaEu.total;
-  } else if (c == null || t == null) {
+  if (c == null || t == null) {
     const hoje = hojeLocal();
     const tarefasHoje = (allTasks || []).filter(x => x.data_reset && String(x.data_reset).split('T')[0] === hoje);
     t = tarefasHoje.length;
     c = tarefasHoje.filter(x => x.concluida).length;
-  } else if (_rankingDiaEu && _rankingDiaEu.total > 0 && t === 0) {
-    c = _rankingDiaEu.concluidas;
-    t = _rankingDiaEu.total;
   }
 
-  const pct = usarRanking && _rankingDiaEu
-    ? Math.min(100, _rankingDiaEu.pct || 0)
-    : (t > 0 ? Math.min(100, Math.round((c / t) * 100)) : 0);
-  const pontos = pct;
+  const pct = t > 0 ? Math.min(100, Math.round((c / t) * 100)) : 0;
   fill.style.width = `${pct}%`;
-  if (valueEl) valueEl.textContent = `${pontos} pts`;
+  if (valueEl) valueEl.textContent = `${pct}%`;
   if (journeyEl) {
     journeyEl.title = t
-      ? `Hoje: ${pontos} pts · ${c}/${t} tarefas (${pct}%)`
+      ? `Hoje: ${c}/${t} tarefas (${pct}%)`
       : 'Nenhuma tarefa para hoje';
   }
 
@@ -7044,6 +6903,7 @@ function renderRecorrentes() {
           </div>
         </div>
         <button class="alarm-toggle ${r.ativa ? 'active' : ''}" onclick="toggleRecorrente('${r.id}', ${!r.ativa})" title="${r.ativa ? 'Pausar' : 'Ativar'}"></button>
+        <button type="button" class="btn-editar" onclick="editarRecorrente('${r.id}')" title="Editar" aria-label="Editar ${escapeHtml(r.titulo)}">${ICONE_LAPIS}</button>
         <button class="btn-delete" onclick="deletarRecorrente('${r.id}')" title="Deletar">✕</button>
       </li>
     `;
@@ -7334,7 +7194,6 @@ window.addEventListener('load', () => {
 
   // Stats a cada 60s
   setInterval(carregarStats, 60000);
-  setInterval(carregarRankingDia, 60000);
   // Extras a cada 2 min
   setInterval(carregarDashboardExtras, 120000);
 
@@ -7593,9 +7452,6 @@ function filtrarAmanhaFilter(filtro) {
 
 function renderHistorico() {
   renderHistoricoFromApi().catch((err) => console.error('Erro histórico:', err));
-  carregarRankingDia()
-    .then(() => carregarRankingHistorico())
-    .catch((err) => console.error('Erro ofensiva:', err));
 }
 
 function animateHistStat(el, target, suffix = '') {

@@ -27,7 +27,7 @@ function porCategoria(lista, entrada) {
 }
 
 // true chegou, false falhou (ou passou de 12 s sem resposta), null ainda a caminho
-const FONTES = ['tarefas', 'dinheiro', 'ranking', 'historico', 'alertas', 'metas', 'pj', 'habitos'];
+const FONTES = ['tarefas', 'dinheiro', 'historico', 'alertas', 'metas', 'pj', 'habitos'];
 export const LIMITE = 12000;
 function chegadas() {
   const veio = painelDados.veio || {}, noLogin = document.getElementById('login-overlay')?.style.display === 'flex';
@@ -62,10 +62,6 @@ export function ler() {
   const corte = (a, b) => trans.reduce((s, t) => { const d = dia(t.data); return t.tipo === 'entrada' && d > a && d <= b ? s + num(t.valor) : s; }, 0);
   const ent30 = corte(maisDias(hoje, -30), hoje), ent60 = corte(maisDias(hoje, -60), maisDias(hoje, -30));
 
-  const jogadores = ((painelDados.ranking || {}).jogadores || []).map((j) => ({ nome: j.nome, cor: j.cor || '#f97316', feitas: j.concluidas, total: j.total, pct: j.total > 0 ? j.pct : 0, eu: !!j.eu }));
-  const eu = jogadores.find((j) => j.eu) || null, outros = jogadores.filter((j) => !j.eu);
-  const rival = outros.length ? outros.reduce((a, b) => (b.pct > a.pct ? b : a)) : null;
-
   const hp = getChartPeriodo(), porDia = {};
   (_chartHistoricoFull || []).forEach((h) => { porDia[dia(h.data)] = h; });
   const historico = [];
@@ -85,7 +81,6 @@ export function ler() {
     variacao: ent60 > 0 ? ((ent30 - ent60) / ent60) * 100 : null,
     gastos, categorias: porCategoria(sai), origens: porCategoria(ent, true),
     lancamentos: sai.map((t) => ({ titulo: t.descricao || nomeCategoria(t.categoria), valor: num(t.valor), dia: dia(t.data), cat: t.categoria || 'outros' })).sort((a, b) => (a.dia < b.dia ? 1 : a.dia > b.dia ? -1 : 0)),
-    jogadores, eu, rival, diferenca: eu && rival ? eu.pct - rival.pct : null,
     historico, hFeitas, hTaxa: hTotal ? Math.round((hFeitas / hTotal) * 100) : 0, hPeriodo: hp,
     hPreset: [7, 30].find((n) => { const alvo = maisDias(hoje, 1 - n); return hp.inicio === alvo && hp.fim === hoje; }) || 0,
     tudo: _chartHistoricoFull || [],

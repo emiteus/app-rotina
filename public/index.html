@@ -8,15 +8,14 @@
 
   <!-- PWA: adicionar como app na tela inicial (sem standalone, iOS cuida das safe areas) -->
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
-  <link rel="apple-touch-icon" sizes="512x512" href="/icon-512.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=2">
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=2">
+  <link rel="apple-touch-icon" sizes="512x512" href="/icon-512.png?v=2">
   <meta name="apple-mobile-web-app-title" content="Rotina">
 
-  <link rel="stylesheet" href="style.css?v=138">
-  <link rel="stylesheet" href="style-ranking.css?v=138">
-  <link rel="stylesheet" href="tema.css?v=138">
-  <link rel="stylesheet" href="paineis.css?v=138">
+  <link rel="stylesheet" href="style.css?v=139">
+  <link rel="stylesheet" href="tema.css?v=139">
+  <link rel="stylesheet" href="paineis.css?v=139">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -27,6 +26,7 @@
   <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/pt.js"></script>
   <script>
     (function () {
+      if (window.electron && window.electron.semMoldura) document.documentElement.classList.add('sem-moldura');
       try {
         if (window.matchMedia('(min-width: 769px)').matches && localStorage.getItem('sidebarCollapsed') === '1') {
           document.documentElement.classList.add('sidebar-collapsed');
@@ -38,7 +38,7 @@
 <body>
   <script>
     (function () {
-      var V = '133';
+      var V = '134';
       try {
         var prev = localStorage.getItem('app_build');
         if (prev && prev !== V) {
@@ -69,7 +69,7 @@
   <aside class="sidebar">
     <div class="logo">
       <span class="logo-icon">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+        <svg class="marca" viewBox="0 13 64 39" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M1 33.4C11 32.8 15.6 29.6 18 24C20.6 17.6 25.6 14 32 14C38.4 14 43.4 17.6 46 24C48.4 29.6 53 32.8 63 33.4C53 35.9 42.5 36.8 32 36.8C21.5 36.8 11 35.9 1 33.4ZM20.6 32.5C20.2 25.2 25 19.6 32 19.6C39 19.6 43.8 25.2 43.4 32.5C40 33 24 33 20.6 32.5Z"/><path fill="currentColor" d="M17.4 39.4C19.3 46.2 25 50.6 32 50.6C39 50.6 44.7 46.2 46.6 39.4C45 39.6 43.4 39.8 41.9 39.9C40.2 43.7 36.5 46 32 46C27.5 46 23.8 43.7 22.1 39.9C20.6 39.8 19 39.6 17.4 39.4Z"/></svg>
       </span>
       <span class="logo-text">Rotina</span>
     </div>
@@ -136,6 +136,7 @@
           <line x1="4" y1="18" x2="20" y2="18"></line>
         </svg>
       </button>
+      <svg class="marca" viewBox="0 13 64 39" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M1 33.4C11 32.8 15.6 29.6 18 24C20.6 17.6 25.6 14 32 14C38.4 14 43.4 17.6 46 24C48.4 29.6 53 32.8 63 33.4C53 35.9 42.5 36.8 32 36.8C21.5 36.8 11 35.9 1 33.4ZM20.6 32.5C20.2 25.2 25 19.6 32 19.6C39 19.6 43.8 25.2 43.4 32.5C40 33 24 33 20.6 32.5Z"/><path fill="currentColor" d="M17.4 39.4C19.3 46.2 25 50.6 32 50.6C39 50.6 44.7 46.2 46.6 39.4C45 39.6 43.4 39.8 41.9 39.9C40.2 43.7 36.5 46 32 46C27.5 46 23.8 43.7 22.1 39.9C20.6 39.8 19 39.6 17.4 39.4Z"/></svg>
       <span class="topbar-brand">AppRotina</span>
     </div>
     <div class="topbar-journey" id="topbar-journey" title="Progresso de hoje e da semana">
@@ -145,7 +146,7 @@
           <div class="topbar-journey-track">
             <div class="topbar-journey-fill" id="topbar-journey-fill" style="width:0%"></div>
           </div>
-          <span class="topbar-journey-value" id="topbar-journey-value">0 pts</span>
+          <span class="topbar-journey-value" id="topbar-journey-value">0%</span>
         </div>
       </div>
       <div class="topbar-journey-week" id="topbar-journey-week" aria-label="Dias da semana"></div>
@@ -209,7 +210,7 @@
         </div>
       </div>
 
-      <!-- 3 KPI cards compactos -->
+      <!-- KPIs -->
       <div class="cards-grid dashboard-kpi-grid">
         <div class="card kpi-card">
           <div class="kpi-card-top">
@@ -242,18 +243,6 @@
           <div class="anel" id="dash-anel"></div>
         </div>
 
-        <div class="card kpi-card" id="dash-ranking-card">
-          <div class="kpi-card-top">
-            <span class="kpi-icon kpi-icon-rank" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
-            </span>
-            <div class="card-label">Ofensiva do dia</div>
-          </div>
-          <div id="dash-ranking-list" class="ranking-list">
-            <div class="ranking-empty">Carregando…</div>
-          </div>
-          <div class="card-mini ranking-lider" id="dash-ranking-lider"></div>
-        </div>
       </div>
 
       <!-- Gráfico de tarefas -->
@@ -978,28 +967,6 @@
 
       <div class="hist-insights" id="hist-insights" aria-label="Resumo rápido"></div>
 
-      <div class="panel hist-panel-ofensiva">
-        <div class="panel-header hist-panel-head hist-panel-head--stack">
-          <div class="hist-ofensiva-head">
-            <div>
-              <h3>Histórico de ofensiva</h3>
-              <p class="hist-panel-desc">Pontos acumulados (% do dia) e quem liderou no período</p>
-            </div>
-            <div class="hist-ofensiva-filters fin-subtabs fin-subtabs--pills dash-chart-pills" id="hist-ofensiva-filters" role="tablist" aria-label="Período da ofensiva">
-              <button type="button" class="fin-subtab-btn" data-hist-ofensiva="7d" onclick="setHistOfensivaPeriodo('7d')">7 dias</button>
-              <button type="button" class="fin-subtab-btn active" data-hist-ofensiva="30d" onclick="setHistOfensivaPeriodo('30d')">30 dias</button>
-              <button type="button" class="fin-subtab-btn" data-hist-ofensiva="90d" onclick="setHistOfensivaPeriodo('90d')">90 dias</button>
-              <button type="button" class="fin-subtab-btn" data-hist-ofensiva="180d" onclick="setHistOfensivaPeriodo('180d')">180 dias</button>
-            </div>
-          </div>
-          <p class="hist-ofensiva-resumo" id="hist-ofensiva-resumo"></p>
-        </div>
-        <div class="hist-ofensiva-chart-wrap">
-          <canvas id="hist-ofensiva-chart" height="220" aria-label="Gráfico de pontos da ofensiva"></canvas>
-        </div>
-        <div id="hist-ofensiva-list" class="ranking-list hist-ofensiva-list"></div>
-      </div>
-
       <div class="hist-main-grid">
         <div class="panel hist-panel-heatmap">
           <div class="panel-header hist-panel-head">
@@ -1183,7 +1150,8 @@
   <!-- Modal de login (aparece se qualquer fetch retornar 401) -->
   <div id="login-overlay" style="display:none; position:fixed; inset:0; background:rgba(9,9,11,0.92); z-index:10050; align-items:center; justify-content:center; padding:20px; padding-bottom:max(20px, env(safe-area-inset-bottom));">
     <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:14px; padding:24px; width:100%; max-width:340px; box-shadow:var(--shadow-lg); position:relative; z-index:1;">
-      <h2 style="margin:0 0 6px 0; font-size:20px; color:var(--text-primary);">App Rotina</h2>
+      <svg class="marca" viewBox="0 13 64 39" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M1 33.4C11 32.8 15.6 29.6 18 24C20.6 17.6 25.6 14 32 14C38.4 14 43.4 17.6 46 24C48.4 29.6 53 32.8 63 33.4C53 35.9 42.5 36.8 32 36.8C21.5 36.8 11 35.9 1 33.4ZM20.6 32.5C20.2 25.2 25 19.6 32 19.6C39 19.6 43.8 25.2 43.4 32.5C40 33 24 33 20.6 32.5Z"/><path fill="currentColor" d="M17.4 39.4C19.3 46.2 25 50.6 32 50.6C39 50.6 44.7 46.2 46.6 39.4C45 39.6 43.4 39.8 41.9 39.9C40.2 43.7 36.5 46 32 46C27.5 46 23.8 43.7 22.1 39.9C20.6 39.8 19 39.6 17.4 39.4Z"/></svg>
+      <h2 style="margin:14px 0 6px 0; font-size:20px; color:var(--text-primary);">App Rotina</h2>
       <p id="login-subtitle" style="margin:0 0 16px 0; font-size:13px; color:var(--text-muted);">Entra pra continuar</p>
       <form id="login-form" style="display:flex; flex-direction:column; gap:10px;">
         <input type="text" id="login-nome" placeholder="Seu nome (opcional)" autocomplete="name" enterkeyhint="next"
@@ -1208,11 +1176,11 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.pluggy.ai/pluggy-connect/latest/pluggy-connect.js"></script>
-  <script src="js/fin-receitas.js?v=138"></script>
-  <script src="js/assist.js?v=138"></script>
-  <script src="app.js?v=138"></script>
-  <script src="js/visual.js?v=138"></script>
-  <script type="module" src="js/paineis/index.js?v=138"></script>
+  <script src="js/fin-receitas.js?v=139"></script>
+  <script src="js/assist.js?v=139"></script>
+  <script src="app.js?v=139"></script>
+  <script src="js/visual.js?v=139"></script>
+  <script type="module" src="js/paineis/index.js?v=139"></script>
   <script>
     (function initSidebarToggle() {
       var btn = document.getElementById('sidebar-toggle');
@@ -1286,9 +1254,7 @@
         if (desktopTemSenhaSalva && !modoCadastro) {
           inputSenhaWrap.style.display = 'none';
           inputSenha.required = false;
-          subtitleEl.textContent = savedLogin
-            ? `Conectando como ${savedLogin}…`
-            : 'Entrando neste computador…';
+          subtitleEl.textContent = savedLogin ? `Entrar como ${savedLogin}` : 'Entra pra continuar';
           if (btnTrocarUsuario) btnTrocarUsuario.style.display = 'block';
         } else {
           inputSenhaWrap.style.display = '';
@@ -1454,12 +1420,13 @@
         }
       }
 
-      async function forcarLogout() {
+      // pedido: a pessoa clicou em Sair, entao nao entra de novo sozinho com a senha salva no PC
+      async function forcarLogout(pedido) {
         try { await originalFetch('/api/auth/logout', { credentials: 'same-origin' }); } catch (e) {}
         window.__currentUser = null;
         window.__sessaoOk = false;
         if (typeof resetarEstadoFrontendUsuario === 'function') resetarEstadoFrontendUsuario();
-        if (isDesktop && desktopAuth && await desktopAuth.hasStoredPassword()) {
+        if (!pedido && isDesktop && desktopAuth && await desktopAuth.hasStoredPassword()) {
           await tentarAutoLoginDesktop(false);
           return;
         }
@@ -1492,8 +1459,8 @@
         } catch (e) { /* ok */ }
       }
 
-      document.getElementById('btn-logout')?.addEventListener('click', () => forcarLogout());
-      document.getElementById('btn-logout-top')?.addEventListener('click', () => forcarLogout());
+      document.getElementById('btn-logout')?.addEventListener('click', () => forcarLogout(true));
+      document.getElementById('btn-logout-top')?.addEventListener('click', () => forcarLogout(true));
 
       form.addEventListener('submit', async (e) => {
         e.preventDefault();

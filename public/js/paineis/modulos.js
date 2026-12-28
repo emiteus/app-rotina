@@ -24,18 +24,6 @@ export const listaTarefas = (d) => (d.tarefas.length
   ? `<div class="t-lista">${d.tarefas.map((t) => tarefa(t, d)).join('')}</div>`
   : `<p class="vazio">Nenhuma tarefa para hoje.</p>`);
 
-export const fraseOfensiva = (d) => {
-  if (!d.jogadores.length) return 'Ninguém na ofensiva ainda';
-  if (!d.rival || d.diferenca == null) return 'Só você na ofensiva hoje';
-  if (!d.diferenca) return `Empate com ${esc(d.rival.nome)}`;
-  const n = plural(Math.abs(d.diferenca), 'ponto', 'pontos');
-  return d.diferenca > 0 ? `Você está ${n} na frente` : `${esc(d.rival.nome)} está ${n} na frente`;
-};
-export const rivais = (d) => (d.jogadores.length
-  ? `<div class="r-lista">${d.jogadores.map((j) => `<div class="r${j.eu ? ' eu' : ''}" style="--c:${esc(j.cor)};--v:${j.pct / 100}">
-      <span class="r-nome">${esc(j.eu ? 'Você' : j.nome)}</span><span class="r-pct">${j.pct}%</span><span class="r-qtd">${j.feitas}/${j.total}</span><i class="r-barra"></i></div>`).join('')}</div>`
-  : '');
-
 export const habitos = (d) => (d.habitos.length
   ? `<div class="h-lista">${d.habitos.map((h) => `<button type="button" class="h${h.feito ? ' feito' : ''}" data-acao="habito" data-titulo="${esc(h.titulo)}" data-foco="h-${esc(h.titulo)}" aria-pressed="${h.feito}">
       <span class="h-marca">${icone.certo}</span><span class="h-nome">${esc(h.titulo)}</span><span class="h-conta">${h.feito ? 'feito hoje' : `${h.semana} na semana`}</span></button>`).join('')}</div>`

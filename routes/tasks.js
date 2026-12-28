@@ -264,9 +264,13 @@ router.post('/', async (req, res) => {
 router.patch('/:id', async (req, res) => {
   const uid = requireUserId(req, res);
   if (!uid) return;
-  const { concluida, titulo, descricao, prioridade, categoria } = req.body;
+  const { concluida, titulo, descricao, prioridade, categoria, data_reset, hora } = req.body;
+  if (titulo !== undefined && !String(titulo || '').trim()) return res.status(400).json({ erro: 'Digite o nome da tarefa' });
+  const novoDia = data_reset === undefined ? null : String(data_reset || '').slice(0, 10);
+  if (novoDia !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(novoDia) || Number.isNaN(Date.parse(novoDia)))) return res.status(400).json({ erro: 'Data inválida' });
+  if (hora && !/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)) return res.status(400).json({ erro: 'Hora inválida' });
   try {
-    const existe = await get(`SELECT id FROM tasks WHERE id = $1 AND user_id = $2`, [req.params.id, uid]);
+    const existe = await get(`SELECT id, data_reset FROM tasks WHERE id = $1 AND user_id = $2`, [req.params.id, uid]);
     if (!existe) return res.status(404).json({ erro: 'Tarefa não encontrada' });
 
     if (concluida !== undefined) {
@@ -280,10 +284,14 @@ router.patch('/:id', async (req, res) => {
     if (descricao !== undefined) await run(`UPDATE tasks SET descricao = $1 WHERE id = $2 AND user_id = $3`, [descricao, req.params.id, uid]);
     if (prioridade !== undefined) await run(`UPDATE tasks SET prioridade = $1 WHERE id = $2 AND user_id = $3`, [prioridade, req.params.id, uid]);
     if (categoria !== undefined) await run(`UPDATE tasks SET categoria = $1 WHERE id = $2 AND user_id = $3`, [categoria, req.params.id, uid]);
+    if (novoDia) await run(`UPDATE tasks SET data_reset = $1 WHERE id = $2 AND user_id = $3`, [dataResetSql(novoDia), req.params.id, uid]);
+    if (hora !== undefined) await run(`UPDATE tasks SET hora = $1 WHERE id = $2 AND user_id = $3`, [hora || null, req.params.id, uid]);
 
     const task = await get(`SELECT * FROM tasks WHERE id = $1 AND user_id = $2`, [req.params.id, uid]);
     emitTaskUpdate('atualizada', task, uid);
-    if (concluida !== undefined) persistirHistoricoDia(ymdDe(task && task.data_reset) || hojeStr(), uid).catch(() => {});
+    const diaAntes = ymdDe(existe.data_reset), dia = ymdDe(task && task.data_reset) || hojeStr();
+    if (concluida !== undefined || dia !== diaAntes) persistirHistoricoDia(dia, uid).catch(() => {});
+    if (diaAntes && dia !== diaAntes) persistirHistoricoDia(diaAntes, uid).catch(() => {});   // mudou de dia: os dois placares mudam
     res.json(task);
   } catch (err) {
     res.status(500).json({ erro: err.message });

@@ -25,7 +25,7 @@ function vestir() {
   raiz.classList.toggle('oculto', dados.oculto);
   raiz.classList.toggle('carregando', principal.includes(null));
   raiz.setAttribute('aria-busy', principal.includes(null));
-  html.classList.toggle('sem-placar', !v.ranking);                      // o "0 pts" da barra tambem espera
+  html.classList.toggle('sem-placar', !v.tarefas);                      // o "0%" da barra tambem espera
   raiz.querySelectorAll('[data-de]').forEach((el) => {
     const l = el.dataset.de.split(' ').map((k) => v[k]), espera = l.includes(null);
     el.classList.toggle('a-caminho', espera); el.classList.toggle('sem-resposta', !espera && l.includes(false));

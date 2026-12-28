@@ -10,6 +10,10 @@ autoUpdater.logger = log;
 // isDev built-in — evita dep externa (que ficaria em devDependencies e sumiria no .exe)
 const isDev = !app.isPackaged;
 
+// .app-topbar tem 52px e a pagina abre com zoom de 95%
+const ZOOM = 0.95;
+const ALTURA_BARRA = Math.floor(52 * ZOOM);
+
 const PROD_URL = 'https://app-rotina-production-f84e.up.railway.app/';
 /** Versão do frontend web — manter igual ao ?v= do index.html */
 const WEB_BUILD = '135';
@@ -95,9 +99,9 @@ function recriarJanelaUsuario() {
   if (!mainWindow) return;
   const bounds = mainWindow.getBounds();
   const maximized = mainWindow.isMaximized();
-  mainWindow.close();
-  mainWindow = null;
-  createWindow({ bounds, maximized });
+  const antiga = mainWindow;
+  createWindow({ bounds, maximized }); // a nova primeiro: sem nenhuma janela aberta o programa encerra
+  antiga.close();
 }
 
 function createWindow(opts = {}) {
@@ -111,11 +115,16 @@ function createWindow(opts = {}) {
     minWidth: 800,
     minHeight: 600,
     autoHideMenuBar: true,          // esconde a barra "App Rotina | Editar | Ver"
+    // Sem a barra do Windows: minimizar, maximizar e fechar ficam sobre a barra do app.
+    // Os botoes sao da janela, nao da pagina, entao funcionam ate com o servidor fora do ar.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#00000000', symbolColor: '#E4E4E7', height: ALTURA_BARRA },
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
       partition: currentPartition,
-      preload: path.join(__dirname, 'electron-preload.js')
+      preload: path.join(__dirname, 'electron-preload.js'),
+      additionalArguments: ['--rotina-versao=' + app.getVersion()]
     },
     icon: APP_ICON,
     backgroundColor: '#09090B',
@@ -148,11 +157,12 @@ function createWindow(opts = {}) {
   function urlOffline(motivo) {
     const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>App Rotina</title></head>
 <body style="margin:0;background:#09090B;color:#fafafa;font-family:'Segoe UI',sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;">
+  <div style="position:fixed;inset:0 0 auto 0;height:48px;-webkit-app-region:drag;"></div>
   <div style="max-width:440px;text-align:center;padding:32px;">
     <h1 style="font-size:20px;margin:0 0 10px;">Sem conexão com o servidor</h1>
     <p style="color:#a1a1aa;line-height:1.55;margin:0 0 24px;">O app abriu, mas este PC não alcança o servidor agora. A internet está ok — quem não responde é o endereço do App Rotina.</p>
     <p style="color:#71717a;font-size:12px;margin:0 0 24px;">${motivo}</p>
-    <button onclick="location.href='${PROD_URL}'" style="background:#7c3aed;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:14px;cursor:pointer;">Tentar de novo</button>
+    <button onclick="location.href='${PROD_URL}'" style="background:#fafafa;color:#09090b;font-weight:600;border:0;border-radius:8px;padding:10px 18px;font-size:14px;cursor:pointer;">Tentar de novo</button>
   </div>
 </body></html>`;
     return 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
@@ -181,7 +191,7 @@ function createWindow(opts = {}) {
     if (url.startsWith('http')) {
       paginaCarregou = true;
       clearTimeout(loadTimeout);
-      mainWindow.webContents.setZoomFactor(0.95);
+      mainWindow.webContents.setZoomFactor(ZOOM);
       if (!reloadForcado && !isDev) {
         reloadForcado = true;
         mainWindow.webContents.reloadIgnoringCache();
@@ -242,8 +252,10 @@ function createWindow(opts = {}) {
 
   // DevTools desativado (pode abrir com Ctrl+Shift+I se precisar)
 
-  mainWindow.on('closed', () => {
-    mainWindow = null;
+  const janela = mainWindow;
+  janela.on('closed', () => {
+    clearTimeout(loadTimeout);
+    if (mainWindow === janela) mainWindow = null;
   });
 }
 
