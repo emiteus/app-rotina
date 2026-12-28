@@ -2934,3 +2934,8 @@ html.sem-moldura::-webkit-scrollbar-track, html.sem-moldura body::-webkit-scroll
 #login-overlay .marca { width: 52px; height: 32px; }
 html[data-painel="nucleo"] body .marca { color: #34D399 !important; }
 html[data-painel="horizonte"] body .marca { color: #FFD7A3 !important; }
+
+/* Banco que parou de mandar dados */
+.banco-parado { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .06); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.banco-parado p { margin: 0; flex: 1 1 200px; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.banco-parado :is(a, button) { flex: none; min-height: 36px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(248, 113, 113, .35); background: transparent; color: var(--danger); font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; }

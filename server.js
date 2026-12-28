@@ -419,29 +419,23 @@ sched('0 20 * * *', runCron('of-sync-20h', syncOpenFinanceDiario));
 // Saldos realtime a cada 2h das 7h às 23h
 sched('15 7-23/2 * * *', runCron('of-saldos', refreshSaldosPeriodico));
 
-// 9h30 — alerta pra reconectar itens sem sync há > 48h (Meu Pluggy só)
+// 9h30: avisa quando um banco parou de atualizar (no 2º dia e depois uma vez por semana, até voltar)
 sched('30 9 * * *', runCron('reconectar-alerta', async () => {
   try {
     const { all } = require('./lib/db');
-    const stales = await all(`
-      SELECT COALESCE(apelido, connector_nome, 'Banco') AS nome, ultima_sync
+    const { BANCO_PARADO_HORAS } = require('./routes/openfinance');
+    const parados = (await all(`
+      SELECT COALESCE(apelido, connector_nome, 'Banco') AS nome, banco_em
       FROM openfinance_items
-      WHERE status = 'ativo'
-        AND next_auto_sync IS NULL
-        AND (ultima_sync IS NULL OR ultima_sync < NOW() - INTERVAL '48 hours')
-      ORDER BY ultima_sync ASC NULLS FIRST
-    `);
-    if (!stales.length) return;
-    const top = stales[0];
-    const horas = top.ultima_sync ? Math.round((Date.now() - new Date(top.ultima_sync).getTime()) / 36e5) : null;
-    const dias = horas ? Math.floor(horas / 24) : null;
-    const quando = dias ? `${dias} dia(s)` : (horas ? `${horas}h` : 'muito tempo');
-    const extra = stales.length > 1 ? ` (+${stales.length - 1})` : '';
-    await enviarPush(
-      '🔄 Reconectar banco',
-      `${top.nome} sem sincronizar há ${quando}${extra} — abre em meu.pluggy.ai`,
-      '/#financeiro'
-    );
+      WHERE status = 'ativo' AND banco_em < NOW() - make_interval(hours => $1)
+      ORDER BY banco_em
+    `, [BANCO_PARADO_HORAS]))
+      .map(b => ({ nome: b.nome, dias: Math.floor((Date.now() - new Date(b.banco_em).getTime()) / 864e5) }))
+      .filter(b => (b.dias - 2) % 7 === 0);
+    if (!parados.length) return;
+    const { nome, dias } = parados[0];
+    const extra = parados.length > 1 ? ` (e mais ${parados.length - 1})` : '';
+    await enviarPush('Banco parado', `${nome}${extra} não atualiza há ${dias} dias. Toque para ver como reconectar.`, '/#financeiro');
   } catch (e) {
     console.error('[Reconectar] Erro:', e.message);
   }

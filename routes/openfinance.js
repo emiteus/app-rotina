@@ -136,7 +136,7 @@ router.get('/status', async (req, res) => {
     const itemsOut = (items || []).map(it => {
       const nome = String(it.connector_nome || '');
       const ehMeuPluggy = /meu\s*pluggy/i.test(nome);
-      return { ...it, ehMeuPluggy };
+      return { ...it, ...situacaoBanco(it.banco_em), ehMeuPluggy };
     });
 
     let somenteDemo = false;
@@ -170,6 +170,14 @@ router.get('/status', async (req, res) => {
   }
 });
 
+// Banco parado = a Pluggy não fala com ele há mais de 48h. Vale a data do banco, não a da nossa consulta:
+// a Pluggy responde normalmente com o saldo velho.
+const BANCO_PARADO_HORAS = 48;
+function situacaoBanco(bancoEm) {
+  const horas = bancoEm ? Math.floor((Date.now() - new Date(bancoEm).getTime()) / 36e5) : null;
+  return { banco_em: bancoEm || null, horas_desde_banco: horas, parado: horas !== null && horas > BANCO_PARADO_HORAS };
+}
+
 // =====================================================
 // ITEMS-STATUS — status detalhado por item (última sync, auto?, precisa reconectar?)
 // =====================================================
@@ -178,25 +186,21 @@ router.get('/items-status', async (req, res) => {
   if (!uid) return;
   try {
     const items = await all(`
-      SELECT item_id, apelido, connector_nome, pessoa, ultima_sync, next_auto_sync, status
+      SELECT item_id, apelido, connector_nome, pessoa, ultima_sync, banco_em, next_auto_sync, status
       FROM openfinance_items
       WHERE user_id = $1
       ORDER BY criado_em
     `, [uid]);
-    const agora = Date.now();
     const out = items.map(it => {
-      const ultimaMs = it.ultima_sync ? new Date(it.ultima_sync).getTime() : 0;
-      const horas = ultimaMs ? Math.round((agora - ultimaMs) / 36e5) : null;
-      const auto = !!it.next_auto_sync;
+      const banco = situacaoBanco(it.banco_em);
       return {
         item_id: it.item_id,
         apelido: it.apelido || it.connector_nome || 'Banco',
         pessoa: it.pessoa || 'PF',
         ultima_sync: it.ultima_sync,
-        horas_desde_sync: horas,
-        auto_sync: auto,
+        ...banco,
         next_auto_sync: it.next_auto_sync,
-        precisa_reconectar: !auto && horas !== null && horas > 48,
+        ehMeuPluggy: /meu\s*pluggy/i.test(it.connector_nome || ''),
         status: it.status || 'ativo'
       };
     });
@@ -240,7 +244,7 @@ router.get('/saldos', async (req, res) => {
         totalBanco += v;
         porPessoa[p].totalBanco += v;
       }
-      const ref = c.saldo_em || c.atualizado_em;
+      const ref = c.saldo_em;
       if (ref && (!saldoEmMaisAntigo || new Date(ref) < new Date(saldoEmMaisAntigo))) {
         saldoEmMaisAntigo = ref;
       }
@@ -521,7 +525,8 @@ function saldoDeContaPluggy(conta) {
 
 async function upsertConta(conta, itemId, saldoOverride, saldoEmOverride) {
   const saldo = saldoOverride != null ? Number(saldoOverride) : saldoDeContaPluggy(conta);
-  const saldoEm = saldoEmOverride || conta.updatedAt || new Date().toISOString();
+  // sem data do banco fica vazio: hora inventada faria saldo velho parecer novo
+  const saldoEm = saldoEmOverride || conta.updatedAt;
   await run(
     `INSERT INTO openfinance_accounts (account_id, item_id, tipo, nome, saldo, saldo_em, atualizado_em)
      VALUES ($1,$2,$3,$4,$5,$6, CURRENT_TIMESTAMP)
@@ -534,9 +539,24 @@ async function upsertConta(conta, itemId, saldoOverride, saldoEmOverride) {
       conta.type || 'BANK',
       conta.name || conta.marketingName || 'Conta',
       saldo,
-      saldoEm
+      saldoEm ? new Date(saldoEm) : null
     ]
   );
+}
+
+/** Guarda o que a Pluggy informa do item. Datas vão como Date: texto em UTC gravado em TIMESTAMP perde o fuso. */
+async function gravarDatasItem(itemId, item) {
+  if (!item) return;
+  const data = (v) => (v ? new Date(v) : null);
+  await run(
+    `UPDATE openfinance_items SET next_auto_sync = $1, ultimo_status = $2, banco_em = COALESCE($3, banco_em) WHERE item_id = $4`,
+    [data(item.nextAutoSyncAt), item.status || null, data(item.lastUpdatedAt), itemId]
+  );
+}
+
+async function atualizarDatasItem(apiKey, itemId) {
+  const resp = await axios.get(`${PLUGGY_BASE}/items/${itemId}`, { headers: { 'X-API-KEY': apiKey }, timeout: 15000 });
+  await gravarDatasItem(itemId, resp.data);
 }
 
 /** Saldo em tempo real via GET /accounts/{id}/balance (sem full sync). */
@@ -552,12 +572,12 @@ async function refreshSaldoConta(apiKey, accountId, meta) {
   if (meta && meta.tipo) {
     await run(
       `UPDATE openfinance_accounts SET saldo = $1, saldo_em = $2, atualizado_em = CURRENT_TIMESTAMP WHERE account_id = $3`,
-      [saldo, saldoEm, accountId]
+      [saldo, new Date(saldoEm), accountId]
     );
   } else {
     await run(
       `UPDATE openfinance_accounts SET saldo = $1, saldo_em = $2, atualizado_em = CURRENT_TIMESTAMP WHERE account_id = $3`,
-      [saldo, saldoEm, accountId]
+      [saldo, new Date(saldoEm), accountId]
     );
   }
   return { accountId, saldo, saldoEm };
@@ -579,6 +599,9 @@ async function refreshSaldosAll(opts = {}, userId = null) {
     itemsMeta = await all(`SELECT item_id, connector_nome FROM openfinance_items`);
   }
   if (!contas.length) return { semContas: true, ok: 0, falhas: 0, detalhes: [], demoMeuPluggy: false };
+
+  await Promise.all(itemsMeta.map(i => atualizarDatasItem(apiKey, i.item_id)
+    .catch(e => console.error('[OpenFinance] data do banco:', e.message))));
 
   // MeuPluggy (demo) não tem /balance realtime nem PATCH update
   const demoIds = new Set(
@@ -718,10 +741,7 @@ async function esperarItemAtualizado(apiKey, itemId, { timeoutMs = 45000 } = {})
     });
     const st = resp.data?.status;
     const ex = resp.data?.executionStatus;
-    await run(
-      `UPDATE openfinance_items SET ultimo_status = $1, next_auto_sync = $2 WHERE item_id = $3`,
-      [st || null, resp.data?.nextAutoSyncAt || null, itemId]
-    );
+    await gravarDatasItem(itemId, resp.data);
     if (st === 'UPDATED' || ex === 'SUCCESS' || st === 'LOGIN_ERROR' || st === 'OUTDATED') {
       return { status: st, executionStatus: ex };
     }
@@ -751,14 +771,9 @@ async function syncItem(apiKey, itemId, opts = {}) {
     }
   }
 
-  // Pega metadata do item pra saber se tem auto-sync (produção Pluggy) ou é Meu Pluggy
+  // Quando a Pluggy falou com o banco e quando vai falar de novo
   try {
-    const itemResp = await axios.get(`${PLUGGY_BASE}/items/${itemId}`, { headers: { 'X-API-KEY': apiKey } });
-    const nextAuto = itemResp.data && itemResp.data.nextAutoSyncAt;
-    await run(
-      `UPDATE openfinance_items SET next_auto_sync = $1, ultimo_status = $2 WHERE item_id = $3`,
-      [nextAuto || null, itemResp.data?.status || null, itemId]
-    );
+    await atualizarDatasItem(apiKey, itemId);
   } catch (e) { /* segue mesmo sem meta */ }
 
   // Regras de categoria aprendidas (chave -> categoria)
@@ -1074,3 +1089,4 @@ router.post('/backfill-cartoes', async (req, res) => {
 module.exports = router;
 module.exports.syncAll = syncAll;
 module.exports.refreshSaldosAll = refreshSaldosAll;
+module.exports.BANCO_PARADO_HORAS = BANCO_PARADO_HORAS;

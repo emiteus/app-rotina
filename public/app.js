@@ -1297,18 +1297,9 @@ async function atualizarStatusBancoDespesas() {
       el.textContent = 'Banco: nenhum conectado';
       return;
     }
-    const precisa = items.filter(i => i.precisa_reconectar).length;
-    const ultimo = items
-      .map(i => i.ultima_sync)
-      .filter(Boolean)
-      .sort()
-      .reverse()[0];
-    const quando = ultimo
-      ? new Date(ultimo).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
-      : '—';
-    el.textContent = precisa
-      ? `Banco: ${items.length} conta(s) · ${precisa} pra reconectar`
-      : `Banco: sync ${quando}`;
+    const parados = items.filter(i => i.parado);
+    const maisVelho = items.filter(i => i.banco_em).sort((a, b) => new Date(a.banco_em) - new Date(b.banco_em))[0];
+    el.textContent = parados.length ? textoBancosParados(parados) : `Banco ${dataDoBanco(maisVelho).texto}`;
   } catch (e) {
     el.textContent = 'Banco: —';
   }
@@ -2890,41 +2881,21 @@ function fecharConfigOrcamentosCat(e) {
 // =====================
 //  MULTI-CONTA (PF / PJ)
 // =====================
-let _contasData = null;
-
-async function carregarContas() {
-  const painel = document.getElementById('painel-contas');
-  if (painel) painel.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">Carregando...</p>';
-  try {
-    const [contasResp, statusResp] = await Promise.all([
-      fetch('/api/openfinance/contas'),
-      fetch('/api/openfinance/items-status').catch(() => null)
-    ]);
-    _contasData = await contasResp.json();
-    if (statusResp && statusResp.ok) {
-      const s = await statusResp.json();
-      const statusMap = {};
-      (s.items || []).forEach(i => { statusMap[i.item_id] = i; });
-      (_contasData.contas || []).forEach(c => { c._sync = statusMap[c.item_id]; });
-    }
-  } catch (e) {
-    _contasData = { contas: [], consolidado: null };
-  }
-  renderContas();
+// Data em que o banco mandou dados de verdade, e nao a hora em que o app perguntou
+function diaCurto(quando) {
+  const d = new Date(quando), ano = d.getFullYear() !== new Date().getFullYear();
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', ...(ano && { year: 'numeric' }) });
 }
-
-function _chipStatusSync(sync) {
-  if (!sync) return '';
-  const h = sync.horas_desde_sync;
-  let cor, texto;
-  if (sync.auto_sync) { cor = 'var(--success)'; texto = 'auto'; }
-  else if (h === null || h === undefined) { cor = 'var(--text-muted)'; texto = 'nunca'; }
-  else if (h < 24) { cor = 'var(--success)'; texto = `${h}h atrás`; }
-  else if (h < 48) { cor = 'var(--warning)'; texto = `${Math.floor(h/24)}d atrás`; }
-  else { cor = 'var(--danger)'; texto = `${Math.floor(h/24)}d atrás`; }
-  return `<span title="${sync.ultima_sync || 'sem data'}" style="display:inline-flex; align-items:center; gap:6px; font-size:11px; color:var(--text-muted);">
-    <span style="width:6px; height:6px; border-radius:50%; background:${cor};"></span>${texto}
-  </span>`;
+function dataDoBanco(b) {
+  if (!b || !b.banco_em) return { texto: 'sem data do banco', cor: 'var(--text-muted)' };
+  if (b.parado) return { texto: `parado desde ${diaCurto(b.banco_em)}`, cor: 'var(--danger)' };
+  const h = Math.max(0, Math.floor((Date.now() - new Date(b.banco_em).getTime()) / 36e5));
+  return { texto: h < 1 ? 'atualizado agora' : `atualizado há ${h} h`, cor: 'var(--success)' };
+}
+function textoBancosParados(parados) {
+  const antigo = parados.reduce((a, b) => (new Date(b.banco_em) < new Date(a.banco_em) ? b : a));
+  const nomes = [...new Set(parados.map(b => b.apelido || 'Banco'))].join(' e ');
+  return `${nomes} ${nomes.includes(' e ') ? 'parados' : 'parado'} desde ${diaCurto(antigo.banco_em)}`;
 }
 
 async function reconectarConta(itemId) {
@@ -2945,7 +2916,7 @@ async function reconectarConta(itemId) {
       onSuccess: async () => {
         toast('Reconectado, sincronizando…', 'success');
         try { await fetch('/api/openfinance/sync', { method: 'POST', headers: { 'Content-Type':'application/json' }, body: JSON.stringify({ itemId }) }); } catch (e) {}
-        carregarContas();
+        carregarBancos();
       },
       onError: (err) => { console.error('[Pluggy]', err); toast('Erro na reconexão', 'error'); }
     });
@@ -2953,82 +2924,6 @@ async function reconectarConta(itemId) {
   } catch (e) {
     toast('Erro: ' + e.message, 'error');
   }
-}
-
-function _blocoConsolidado(titulo, d) {
-  const liquido = d.saldoBanco - d.saldoCredito;
-  return `
-    <div style="flex:1; min-width:220px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
-      <div style="font-size:12px; font-weight:500; color:var(--text-muted); margin-bottom:12px; letter-spacing:0.02em;">${titulo}</div>
-      <div style="display:flex; justify-content:space-between; font-size:12px; padding:3px 0;"><span style="color:var(--text-muted);">Em conta</span><span>${formatBRL(d.saldoBanco)}</span></div>
-      <div style="display:flex; justify-content:space-between; font-size:12px; padding:3px 0;"><span style="color:var(--text-muted);">Faturas cartão</span><span style="color:var(--text-secondary);">−${formatBRL(d.saldoCredito)}</span></div>
-      <div style="display:flex; justify-content:space-between; font-size:13px; padding:8px 0 0; margin-top:8px; border-top:1px solid rgba(255,255,255,0.06);"><span style="color:var(--text-muted);">Líquido</span><span style="font-weight:600; color:${liquido >= 0 ? 'var(--success)' : 'var(--danger)'};">${formatBRL(liquido)}</span></div>
-    </div>`;
-}
-
-function renderContas() {
-  const painel = document.getElementById('painel-contas');
-  if (!painel) return;
-  const dados = _contasData;
-  if (!dados || !dados.contas || dados.contas.length === 0) {
-    painel.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">Nenhum banco conectado ainda. Conecte na aba Visão Geral.</p>';
-    return;
-  }
-
-  const c = dados.consolidado;
-  const consolidadoHtml = `
-    <h2 style="font-size:15px; margin:0 0 12px;">Consolidado</h2>
-    <div style="display:flex; gap:12px; margin-bottom:24px; flex-wrap:wrap;">
-      ${_blocoConsolidado('Pessoa Física', c.PF)}
-      ${_blocoConsolidado('Pessoa Jurídica · MEI', c.PJ)}
-    </div>`;
-
-  const bancosHtml = dados.contas.map(b => {
-    const ehPJ = b.pessoa === 'PJ';
-    const badge = `<span style="font-size:10px; background:rgba(255,255,255,0.06); color:var(--text-muted); padding:2px 8px; border-radius:6px; letter-spacing:0.02em;">${ehPJ ? 'PJ · MEI' : 'PF'}</span>`;
-    const chipSync = _chipStatusSync(b._sync);
-    const numContas = b.accounts.filter(a => a.tipo === 'BANK').length;
-    const numCartoes = b.accounts.filter(a => a.tipo === 'CREDIT').length;
-    const descPartes = [];
-    if (numContas) descPartes.push(`${numContas} conta${numContas > 1 ? 's' : ''}`);
-    if (numCartoes) descPartes.push(`${numCartoes} cartão${numCartoes > 1 ? 'es' : ''}`);
-    const desc = descPartes.join(' · ') || 'sem contas';
-    const liquido = b.saldoBanco - b.saldoCredito;
-    const iniciais = (b.apelido || '?').trim().slice(0, 2).toUpperCase();
-    const btnReconectar = (b._sync && b._sync.precisa_reconectar)
-      ? `<button onclick="reconectarConta('${b.item_id}')" style="background:transparent; border:1px solid rgba(248,113,113,0.35); color:var(--danger); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Reconectar</button>`
-      : '';
-    return `
-      <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); display:flex; flex-direction:column; gap:14px;">
-        <div style="display:flex; align-items:flex-start; gap:12px;">
-          <div style="width:40px; height:40px; border-radius:10px; background:rgba(255,255,255,0.06); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:var(--text-secondary); flex-shrink:0; letter-spacing:0.02em;">${escapeHtml(iniciais)}</div>
-          <div style="flex:1; min-width:0;">
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
-              <span style="font-weight:600; font-size:15px;">${escapeHtml(b.apelido)}</span>
-              ${badge}
-            </div>
-            <div style="font-size:12px; color:var(--text-muted);">${desc}</div>
-          </div>
-          ${chipSync}
-        </div>
-        <div style="display:flex; justify-content:space-between; align-items:baseline; padding-top:10px; border-top:1px solid rgba(255,255,255,0.06);">
-          <span style="font-size:11px; color:var(--text-muted);">Líquido</span>
-          <span style="font-size:15px; font-weight:600; color:${liquido >= 0 ? 'var(--success)' : 'var(--danger)'};">${formatBRL(liquido)}</span>
-        </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          ${btnReconectar}
-          <button onclick="renomearConta('${b.item_id}')" style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:var(--text-secondary); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Renomear</button>
-          <button onclick="definirPessoaConta('${b.item_id}','${ehPJ ? 'PF' : 'PJ'}')" style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:var(--text-secondary); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Marcar como ${ehPJ ? 'PF' : 'PJ'}</button>
-        </div>
-      </div>`;
-  }).join('');
-
-  painel.innerHTML = `
-    ${consolidadoHtml}
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-      <h2 style="font-size:15px; margin:0;">Suas contas</h2>
-    </div>
-    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:12px;">${bancosHtml}</div>`;
 }
 
 async function definirPessoaConta(itemId, pessoa) {
@@ -3040,7 +2935,6 @@ async function definirPessoaConta(itemId, pessoa) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.erro || 'Falha ao salvar');
     toast(`Marcado como ${pessoa}`, 'success');
-    if (typeof carregarContas === 'function') carregarContas();
     if (typeof carregarBancos === 'function') carregarBancos();
   } catch (e) { toast('Erro ao salvar: ' + (e.message || 'sem conexão'), 'error'); }
 }
@@ -3061,7 +2955,6 @@ async function renomearConta(itemId) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.erro || 'Falha ao renomear');
     toast('Renomeado', 'success');
-    if (typeof carregarContas === 'function') carregarContas();
     if (typeof carregarBancos === 'function') carregarBancos();
   } catch (e) { toast('Erro ao renomear: ' + (e.message || 'sem conexão'), 'error'); }
 }
@@ -3495,7 +3388,8 @@ function atualizarResumoBancosPinned() {
   if (_ofSaldos && _ofSaldos.contas && _ofSaldos.contas.length) {
     const v = (_ofSaldos.emConta != null) ? _ofSaldos.emConta : _ofSaldos.totalBanco;
     const n = (_ofStatus.items || []).length || [...new Set(_ofSaldos.contas.map(c => c.item_id))].length;
-    el.textContent = `${n} conta${n === 1 ? '' : 's'} · ${formatBRL(v)}`;
+    const parados = (_ofStatus.items || []).filter(i => i.parado).map(i => ({ ...i, apelido: nomeBancoItem(i) }));
+    el.textContent = parados.length ? `${textoBancosParados(parados)} · ${formatBRL(v)}` : `${n} conta${n === 1 ? '' : 's'} · ${formatBRL(v)}`;
   } else {
     const cache = lerCacheSaldoEmConta();
     el.textContent = cache ? formatBRL(cache.emConta) : 'toque pra abrir';
@@ -3575,12 +3469,13 @@ function aplicarSaldosReais() {
   const labelFin = document.querySelector('.saldo-box .box-label');
   if (labelFin) {
     let extra = '';
-    const quando = _ofSaldos.atualizadoEm || _ofSaldos.saldoEmMaisAntigo;
+    // o numero soma contas PF: vale a mais antiga delas
+    const quando = _ofSaldos.contas.filter(c => c.pessoa !== 'PJ' && c.tipo !== 'CREDIT' && c.saldo_em).map(c => c.saldo_em).sort((a, b) => new Date(a) - new Date(b))[0];
     if (quando) {
       const mins = Math.max(0, Math.floor((Date.now() - new Date(quando).getTime()) / 60000));
       if (mins < 60) extra = ` · há ${mins} min`;
       else if (mins < 48 * 60) extra = ` · há ${Math.floor(mins / 60)} h`;
-      else extra = ` · ${new Date(quando).toLocaleDateString('pt-BR')}`;
+      else extra = ` · inclui saldo de ${diaCurto(quando)}`;
     }
     labelFin.textContent = 'Em conta (PF)' + extra;
   }
@@ -3601,7 +3496,7 @@ function _aplicarPayloadSaldos(data) {
     demoMeuPluggy: !!data.demoMeuPluggy || !!(data.refresh && data.refresh.demoMeuPluggy),
     atualizadoEm: data.atualizadoEm || new Date().toISOString(),
     saldoEmMaisAntigo: data.saldoEmMaisAntigo || (data.contas || []).reduce((min, c) => {
-      const t = c.saldo_em || c.atualizado_em;
+      const t = c.saldo_em;
       if (!t) return min;
       if (!min || new Date(t) < new Date(min)) return t;
       return min;
@@ -3710,7 +3605,8 @@ function renderBancos() {
           connector_nome: c.banco || 'Banco',
           apelido: c.banco || null,
           pessoa: c.pessoa || 'PF',
-          ultima_sync: c.atualizado_em || c.saldo_em
+          banco_em: c.saldo_em,
+          parado: !!c.saldo_em && Date.now() - new Date(c.saldo_em).getTime() > 48 * 36e5
         };
       }
     });
@@ -3733,7 +3629,12 @@ function renderBancos() {
   };
 
   const itemsHtml = items.length ? items.map(it => {
-    const sync = it.ultima_sync ? new Date(it.ultima_sync).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : 'nunca';
+    const doBanco = dataDoBanco(it);
+    // conta do Meu Pluggy so se refaz no site deles; as outras, na janela da Pluggy aqui dentro
+    const avisoParado = !it.parado ? '' : `<div class="banco-parado">
+      <p>O saldo e os gastos daqui vão só até ${diaCurto(it.banco_em)}.${it.ehMeuPluggy ? ' Reconecte no Pluggy, volte e toque em Conectar.' : ''}</p>
+      ${it.ehMeuPluggy ? '<a href="https://passport.pluggy.ai" target="_blank" rel="noopener">Abrir o Pluggy</a>' : `<button type="button" onclick="reconectarConta('${it.item_id}')">Reconectar</button>`}
+    </div>`;
     const ehPJ = it.pessoa === 'PJ';
     const outraPessoa = ehPJ ? 'PF' : 'PJ';
     const nome = nomeBancoItem(it);
@@ -3756,9 +3657,10 @@ function renderBancos() {
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
               <span style="font-size:14px; font-weight:600;">${escapeHtml(nome)}</span>
               ${badgePessoaHtml(ehPJ ? 'PJ' : 'PF')}
-              <span style="font-size:10px; color:var(--text-muted); margin-left:auto;">sync ${sync}</span>
+              <span style="font-size:10px; color:${it.parado ? 'var(--danger)' : 'var(--text-muted)'}; margin-left:auto;">${doBanco.texto}</span>
             </div>
             <div style="border-top:1px solid rgba(255,255,255,0.05); padding-top:6px;">${contasLinhas}</div>
+            ${avisoParado}
           </div>
           <div class="banco-menu" onclick="event.stopPropagation()">
             <button type="button" class="banco-menu-btn" aria-label="Opções" onclick="toggleMenuBanco(this, event)">⋯</button>
@@ -3783,11 +3685,9 @@ function renderBancos() {
     const pjBanco = (pp.PJ && pp.PJ.totalBanco) || 0;
 
     let avisoStale = '';
-    if (_ofSaldos.saldoEmMaisAntigo) {
-      const diasAtras = Math.floor((Date.now() - new Date(_ofSaldos.saldoEmMaisAntigo).getTime()) / 86400000);
-      if (diasAtras >= 2) {
-        avisoStale = `<div style="background:rgba(245,166,35,0.12); border:1px solid rgba(245,166,35,0.3); border-radius:8px; padding:8px 10px; margin-bottom:10px; font-size:11px; color:#f5c46b;">Saldo de até ${diasAtras} dias atrás. Use "Atualizar saldos".</div>`;
-      }
+    const parados = items.filter(it => it.parado).map(it => ({ ...it, apelido: nomeBancoItem(it) }));
+    if (parados.length) {
+      avisoStale = `<div style="background:rgba(245,166,35,0.12); border:1px solid rgba(245,166,35,0.3); border-radius:8px; padding:8px 10px; margin-bottom:10px; font-size:11px; color:#f5c46b;">${escapeHtml(textoBancosParados(parados))}. "Atualizar saldos" não resolve: é preciso reconectar.</div>`;
     }
     const temDoisInter = items.filter(it => /inter/i.test(nomeBancoItem(it) + ' ' + (it.connector_nome || ''))).length >= 2;
     const avisoMistura = (!pjBanco && temDoisInter)
@@ -5009,11 +4909,9 @@ function _preencherFinSelects() {
   if (!selConta || !selCat) return;
 
   const contasMap = {};
-  if (_contasData && _contasData.contas) {
-    _contasData.contas.forEach(b => {
-      b.accounts.forEach(a => { contasMap[a.account_id] = b.apelido + (a.tipo === 'CREDIT' ? ' · Cartão' : ''); });
-    });
-  }
+  ((_ofSaldos && _ofSaldos.contas) || []).forEach(a => {
+    contasMap[a.account_id] = (a.banco || 'Banco') + (a.pessoa === 'PJ' && !/pj|empresa/i.test(a.banco || '') ? ' PJ' : '') + (a.tipo === 'CREDIT' ? ' · Cartão' : '');
+  });
   const contasList = Object.entries(contasMap);
   const valorAtualConta = selConta.value;
   selConta.innerHTML = '<option value="todas">Qualquer conta</option>' +
