@@ -2,8 +2,8 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#0A0A0A">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#09090B">
   <title>App Rotina</title>
 
   <!-- PWA: adicionar como app na tela inicial (sem standalone, iOS cuida das safe areas) -->
@@ -13,12 +13,13 @@
   <link rel="apple-touch-icon" sizes="512x512" href="/icon-512.png">
   <meta name="apple-mobile-web-app-title" content="Rotina">
 
-  <link rel="stylesheet" href="style.css?v=135">
-  <link rel="stylesheet" href="style-ranking.css?v=135">
-  <link rel="stylesheet" href="style-kirvano-premium.css?v=135">
+  <link rel="stylesheet" href="style.css?v=138">
+  <link rel="stylesheet" href="style-ranking.css?v=138">
+  <link rel="stylesheet" href="tema.css?v=138">
+  <link rel="stylesheet" href="paineis.css?v=138">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 
   <!-- flatpickr: date picker custom com tema dark -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
@@ -37,7 +38,7 @@
 <body>
   <script>
     (function () {
-      var V = '130';
+      var V = '133';
       try {
         var prev = localStorage.getItem('app_build');
         if (prev && prev !== V) {
@@ -68,7 +69,7 @@
   <aside class="sidebar">
     <div class="logo">
       <span class="logo-icon">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
       </span>
       <span class="logo-text">Rotina</span>
     </div>
@@ -76,43 +77,43 @@
     <nav class="nav">
       <button class="nav-btn active" data-tab="dashboard">
         <span class="nav-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
         </span>
         <span>Dashboard</span>
       </button>
       <button class="nav-btn" data-tab="tarefas">
         <span class="nav-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         </span>
         <span>Tarefas</span>
       </button>
       <button class="nav-btn" data-tab="calendario">
         <span class="nav-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         </span>
         <span>Calendário</span>
       </button>
       <button class="nav-btn" data-tab="financeiro">
         <span class="nav-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
         </span>
         <span>Financeiro</span>
       </button>
       <button class="nav-btn" data-tab="alarmes">
         <span class="nav-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
         </span>
         <span>Alarmes</span>
       </button>
       <button class="nav-btn" data-tab="historico-page">
         <span class="nav-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
         </span>
         <span>Histórico</span>
       </button>
       <button class="nav-btn" data-tab="assistente" id="nav-assistente">
         <span class="nav-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
         </span>
         <span>Jarvis</span>
       </button>
@@ -129,7 +130,7 @@
   <header class="app-topbar">
     <div class="topbar-left">
       <button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-label="Recolher menu" aria-expanded="true" title="Recolher menu">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
           <line x1="4" y1="6" x2="20" y2="6"></line>
           <line x1="4" y1="12" x2="20" y2="12"></line>
           <line x1="4" y1="18" x2="20" y2="18"></line>
@@ -156,6 +157,16 @@
 
     <!-- TAB: Dashboard (redesign minimalista) -->
     <section id="dashboard" class="tab-content active">
+      <script>
+        // aplica o painel escolhido antes de pintar, para nao piscar a Regua
+        try {
+          var painelSalvo = localStorage.getItem('painel');
+          if (painelSalvo && painelSalvo !== 'regua') {
+            document.getElementById('dashboard').dataset.painel = painelSalvo;
+            document.documentElement.classList.add('painel-livre');
+          }
+        } catch (e) { /* ok */ }
+      </script>
       <div class="page-header dash-header" style="justify-content:space-between; align-items:flex-start; display:flex; flex-wrap:wrap; gap:16px;">
         <div class="dash-header-text">
           <p class="dash-eyebrow">Dashboard</p>
@@ -164,16 +175,37 @@
         </div>
         <div class="dash-header-toolbar">
           <label class="dash-date-range-wrap" title="Período do dashboard">
-            <svg class="dash-toolbar-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <svg class="dash-toolbar-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
             <input type="text" id="dash-date-range" class="dash-date-range" readonly placeholder="Período">
           </label>
           <div class="dash-search-wrap">
-            <svg class="dash-toolbar-icon dash-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <svg class="dash-toolbar-icon dash-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <input type="search" id="dash-search" class="dash-search" placeholder="Buscar tarefa…" autocomplete="off">
             <button type="button" id="dash-toggle-valores" class="dash-search-eye" title="Ocultar valores" aria-label="Ocultar valores">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
           </div>
+          <button type="button" id="dash-painel" class="dash-painel" title="Trocar painel" aria-label="Trocar painel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="10" rx="2.5"/><path d="M3.5 18.5h4M10 18.5h4M16.5 18.5h4"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Linha do dia (desenhada por js/visual.js) -->
+      <div class="dia" id="linha-do-dia">
+        <div class="dia-topo">
+          <span class="dia-rotulo">A seguir</span>
+          <p class="dia-titulo" id="dia-titulo">&nbsp;</p>
+          <p class="dia-nota" id="dia-nota">&nbsp;</p>
+        </div>
+        <div class="dia-regua" id="dia-regua">
+          <canvas id="dia-canvas" aria-hidden="true"></canvas>
+          <div id="dia-tarefas"></div>
+          <span class="dia-mira" id="dia-mira" aria-hidden="true"></span>
+        </div>
+        <div class="dia-horas" aria-hidden="true">
+          <span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>
+          <b class="dia-agora" id="dia-agora"></b>
         </div>
       </div>
 
@@ -182,7 +214,7 @@
         <div class="card kpi-card">
           <div class="kpi-card-top">
             <span class="kpi-icon kpi-icon-money" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/></svg>
             </span>
             <div class="card-label">Saldo total <span class="card-delta" id="dash-saldo-delta"></span></div>
           </div>
@@ -191,12 +223,13 @@
             <span class="mini-up">+ <span id="dash-entradas">0,00</span></span>
             <span class="mini-down">− <span id="dash-saidas">0,00</span></span>
           </div>
+          <div class="gastos" id="dash-gastos" role="img" aria-label="Gasto por dia no período"></div>
         </div>
 
         <div class="card kpi-card">
           <div class="kpi-card-top">
             <span class="kpi-icon kpi-icon-tasks" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
             </span>
             <div class="card-label">Tarefas hoje <span class="card-delta" id="dash-tarefas-delta"></span></div>
           </div>
@@ -206,12 +239,13 @@
           <div class="card-bar">
             <div class="card-bar-fill" id="dash-tarefas-bar" style="width: 0%"></div>
           </div>
+          <div class="anel" id="dash-anel"></div>
         </div>
 
         <div class="card kpi-card" id="dash-ranking-card">
           <div class="kpi-card-top">
             <span class="kpi-icon kpi-icon-rank" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
             </span>
             <div class="card-label">Ofensiva do dia</div>
           </div>
@@ -238,7 +272,7 @@
               <button type="button" class="fin-subtab-btn dash-chart-filter active" data-chart-days="30">30 dias</button>
             </div>
             <label class="dash-chart-range-wrap" title="Período personalizado">
-              <svg class="dash-toolbar-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <svg class="dash-toolbar-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
               <input type="text" id="dash-chart-range" class="dash-chart-range" readonly placeholder="Período">
             </label>
           </div>
@@ -301,6 +335,9 @@
       <div id="timeline-tasks-tarde" style="display:none;"></div>
       <div id="timeline-tasks-noite" style="display:none;"></div>
       <div id="timeline-tasks-sem-hora" style="display:none;"></div>
+
+      <!-- Paineis novos (js/paineis): ocupam o lugar da Regua quando escolhidos -->
+      <div id="painel" class="painel"></div>
     </section>
 
     <!-- TAB: Rotina -->
@@ -344,7 +381,7 @@
               </div>
               <div class="form-group">
                 <label for="hora-tarefa" class="form-label">Hora</label>
-                <input type="time" id="hora-tarefa" class="form-input-date" />
+                <input type="time" id="hora-tarefa" class="form-input-date" placeholder="Sem hora" />
               </div>
               <div class="form-group">
                 <label for="prioridade-tarefa" class="form-label">Prioridade</label>
@@ -525,9 +562,9 @@
         <div class="receitas-shell">
           <div class="receitas-toolbar">
             <div class="despesas-mes-nav">
-              <button type="button" onclick="ganhosMesAnterior()" aria-label="Mês anterior">⬹</button>
+              <button type="button" onclick="ganhosMesAnterior()" aria-label="Mês anterior">‹</button>
               <span class="despesas-mes-label" id="ganhos-mes-label">—</span>
-              <button type="button" onclick="ganhosMesProximo()" aria-label="Próximo mês">⬺</button>
+              <button type="button" onclick="ganhosMesProximo()" aria-label="Próximo mês">›</button>
             </div>
             <button class="btn-primary" type="button" onclick="abrirModalNovaReceita()" style="font-size:13px;">+ Nova receita</button>
           </div>
@@ -542,7 +579,7 @@
         <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:14px; padding:22px 24px; width:100%; max-width:460px; box-shadow:var(--shadow-lg);">
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
             <h3 style="margin:0; font-size:16px; font-weight:600; color:var(--text-primary);">Nova receita</h3>
-            <button type="button" onclick="fecharModalNovaReceita()" style="background:none; border:none; color:var(--text-muted); font-size:20px; cursor:pointer; padding:0; line-height:1;"></button>
+            <button type="button" onclick="fecharModalNovaReceita()" style="background:none; border:none; color:var(--text-muted); font-size:20px; cursor:pointer; padding:0; line-height:1;">×</button>
           </div>
           <div style="display:flex; flex-direction:column; gap:10px;">
             <select id="receita-chave" style="background:var(--bg-primary); border:1px solid var(--border); color:var(--text-primary); border-radius:8px; padding:10px 12px; font-size:14px; font-family:var(--font-ui);">
@@ -639,7 +676,7 @@
           <div class="fin-cat-list-card">
             <div class="fin-cat-list-header">
               <h3>Gastos por categoria</h3>
-              <span class="subtitle" id="fin-cat-list-mes">Este mês  sem pagamento de fatura</span>
+              <span class="subtitle" id="fin-cat-list-mes">Este mês · sem pagamento de fatura</span>
             </div>
             <div id="fin-cat-list"></div>
             <div class="fin-cat-list-total" id="fin-cat-list-total" style="display:none;">
@@ -649,7 +686,7 @@
 
           <div class="fin-donut-card" id="fin-donut-card" style="margin-bottom:0;">
             <h3>Distribuição</h3>
-            <p class="donut-subtitle">Este mês  sem pagamento de fatura</p>
+            <p class="donut-subtitle">Este mês · sem pagamento de fatura</p>
             <div class="fin-donut-body">
               <div class="fin-donut-canvas-wrap">
                 <canvas id="fin-donut-canvas" width="200" height="200"></canvas>
@@ -673,7 +710,7 @@
           <button type="button" class="bancos-pinned-toggle" id="bancos-pinned-toggle" onclick="toggleBancosDrawer()" aria-expanded="false">
             <span class="bancos-pinned-title">Bancos</span>
             <span class="bancos-pinned-resumo" id="bancos-pinned-resumo"></span>
-            <span class="bancos-pinned-chevron" aria-hidden="true">â–´</span>
+            <span class="bancos-pinned-chevron" aria-hidden="true">▴</span>
           </button>
           <div class="bancos-pinned-body" id="bancos-pinned-body" hidden>
             <div id="painel-bancos"></div>
@@ -724,9 +761,9 @@
       <div id="fin-despesas" class="fin-subtab" style="display:none;">
         <div class="despesas-toolbar">
           <div class="despesas-mes-nav">
-            <button type="button" onclick="despesasMesAnterior()" aria-label="Mês anterior">⬹</button>
+            <button type="button" onclick="despesasMesAnterior()" aria-label="Mês anterior">‹</button>
             <span class="despesas-mes-label" id="despesas-mes-label">—</span>
-            <button type="button" onclick="despesasMesProximo()" aria-label="Próximo mês">⬺</button>
+            <button type="button" onclick="despesasMesProximo()" aria-label="Próximo mês">›</button>
           </div>
           <div class="despesas-banco">
             <span class="despesas-banco-status" id="despesas-banco-status">Banco: —</span>
@@ -750,14 +787,14 @@
         <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:14px; padding:22px 24px; width:100%; max-width:460px; box-shadow:var(--shadow-lg);">
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
             <h3 style="margin:0; font-size:16px; font-weight:600; color:var(--text-primary);">Nova despesa</h3>
-            <button type="button" onclick="fecharModalNovaDespesa()" style="background:none; border:none; color:var(--text-muted); font-size:20px; cursor:pointer; padding:0; line-height:1;"></button>
+            <button type="button" onclick="fecharModalNovaDespesa()" style="background:none; border:none; color:var(--text-muted); font-size:20px; cursor:pointer; padding:0; line-height:1;">×</button>
           </div>
           <div style="display:flex; flex-direction:column; gap:10px;">
             <input type="text" id="despesa-titulo" placeholder="Título (ex: Aluguel)"
               style="background:var(--bg-primary); border:1px solid var(--border); color:var(--text-primary); border-radius:8px; padding:10px 12px; font-size:14px; font-family:var(--font-ui);" />
             <input type="number" id="despesa-valor" placeholder="Valor esperado" step="0.01"
               style="background:var(--bg-primary); border:1px solid var(--border); color:var(--text-primary); border-radius:8px; padding:10px 12px; font-size:14px; font-family:var(--font-mono);" />
-            <input type="number" id="despesa-dia" placeholder="Dia do vencimento (131)" min="1" max="31"
+            <input type="number" id="despesa-dia" placeholder="Dia do vencimento (1 a 31)" min="1" max="31"
               style="background:var(--bg-primary); border:1px solid var(--border); color:var(--text-primary); border-radius:8px; padding:10px 12px; font-size:14px; font-family:var(--font-mono);" />
             <select id="despesa-categoria" style="background:var(--bg-primary); border:1px solid var(--border); color:var(--text-primary); border-radius:8px; padding:10px 12px; font-size:14px; font-family:var(--font-ui);">
               <option value="contas_fixas">Contas fixas</option>
@@ -777,17 +814,17 @@
         </div>
       </div>
 
-      <!-- Modal Nova Transação (legado  ainda usado se necessário) -->
+      <!-- Modal Nova Transação (legado, ainda usado se necessário) -->
       <div id="modal-nova-transacao" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.55); backdrop-filter:blur(6px); z-index:2000; align-items:center; justify-content:center; padding:20px;">
         <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:14px; padding:22px 24px; width:100%; max-width:460px; box-shadow:var(--shadow-lg);">
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
             <h3 style="margin:0; font-size:16px; font-weight:600; color:var(--text-primary);">Nova transação</h3>
-            <button onclick="fecharModalNovaTransacao()" style="background:none; border:none; color:var(--text-muted); font-size:20px; cursor:pointer; padding:0; line-height:1;"></button>
+            <button onclick="fecharModalNovaTransacao()" style="background:none; border:none; color:var(--text-muted); font-size:20px; cursor:pointer; padding:0; line-height:1;">×</button>
           </div>
           <div style="display:flex; flex-direction:column; gap:10px;">
             <select id="tipo-transacao" style="background:var(--bg-primary); border:1px solid var(--border); color:var(--text-primary); border-radius:8px; padding:10px 12px; font-size:14px;">
-              <option value="entrada">â†‘ Entrada</option>
-              <option value="saida">  Saída</option>
+              <option value="entrada">Entrada</option>
+              <option value="saida">Saída</option>
             </select>
             <input type="number" id="valor-transacao" placeholder="R$ 0,00" step="0.01"
               style="background:var(--bg-primary); border:1px solid var(--border); color:var(--text-primary); border-radius:8px; padding:10px 12px; font-size:14px;" />
@@ -823,7 +860,7 @@
 
       <div class="form-card">
         <div class="form-row">
-          <input type="time" id="hora-alarme" />
+          <input type="time" id="hora-alarme" placeholder="Horário" aria-label="Horário do alarme" />
           <input type="text" id="msg-alarme" placeholder="Mensagem do alarme" />
           <select id="repeticao-alarme">
             <option value="uma_vez">Uma vez</option>
@@ -838,7 +875,7 @@
       <ul id="lista-alarmes" class="alarm-list"></ul>
 
       <div id="empty-alarmes" class="empty-state" style="display: none;">
-        <div class="empty-icon">â°</div>
+        <div class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
         <h3>Sem alarmes</h3>
         <p>Crie um alarme pra não esquecer das coisas importantes</p>
       </div>
@@ -865,9 +902,9 @@
           <p class="page-subtitle">Seus eventos e compromissos</p>
         </div>
         <div class="cal-controls">
-          <button class="cal-nav-btn" onclick="navegarMes(-1)" aria-label="Mês anterior"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
+          <button class="cal-nav-btn" onclick="navegarMes(-1)" aria-label="Mês anterior"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
           <span id="cal-titulo" class="cal-titulo">Maio 2026</span>
-          <button class="cal-nav-btn" onclick="navegarMes(1)" aria-label="Próximo mês"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></button>
+          <button class="cal-nav-btn" onclick="navegarMes(1)" aria-label="Próximo mês"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></button>
           <button class="btn-primary" onclick="abrirEventoModal()">+ Evento</button>
         </div>
       </div>
@@ -885,7 +922,7 @@
         <div class="cal-detalhes-dia" id="cal-detalhes-dia" style="display: none;">
           <div class="detalhes-header">
             <h3 id="detalhes-titulo">24 de Maio</h3>
-            <button onclick="fecharDetalhes()" class="close-btn">âœ•</button>
+            <button onclick="fecharDetalhes()" class="close-btn" aria-label="Fechar">×</button>
           </div>
 
           <div class="detalhes-section">
@@ -894,17 +931,17 @@
           </div>
 
           <div class="detalhes-section">
-            <div class="detalhes-subtitle">âœ… Tarefas (<span id="tarefas-count">0</span>)</div>
+            <div class="detalhes-subtitle">Tarefas (<span id="tarefas-count">0</span>)</div>
             <div id="detalhes-tarefas" class="detalhes-list"></div>
           </div>
 
           <div class="detalhes-section">
-            <div class="detalhes-subtitle">x}0 Feriados (<span id="feriados-count">0</span>)</div>
+            <div class="detalhes-subtitle">Feriados (<span id="feriados-count">0</span>)</div>
             <div id="detalhes-feriados" class="detalhes-list"></div>
           </div>
 
           <div class="detalhes-section">
-            <div class="detalhes-subtitle">x} Aniversários (<span id="aniversarios-count">0</span>)</div>
+            <div class="detalhes-subtitle">Aniversários (<span id="aniversarios-count">0</span>)</div>
             <div id="detalhes-aniversarios" class="detalhes-list"></div>
           </div>
         </div>
@@ -946,11 +983,11 @@
           <div class="hist-ofensiva-head">
             <div>
               <h3>Histórico de ofensiva</h3>
-              <p class="hist-panel-desc">Pontos acumulados (% do dia) — quem liderou no período</p>
+              <p class="hist-panel-desc">Pontos acumulados (% do dia) e quem liderou no período</p>
             </div>
             <div class="hist-ofensiva-filters fin-subtabs fin-subtabs--pills dash-chart-pills" id="hist-ofensiva-filters" role="tablist" aria-label="Período da ofensiva">
-              <button type="button" class="fin-subtab-btn active" data-hist-ofensiva="7d" onclick="setHistOfensivaPeriodo('7d')">7 dias</button>
-              <button type="button" class="fin-subtab-btn" data-hist-ofensiva="30d" onclick="setHistOfensivaPeriodo('30d')">30 dias</button>
+              <button type="button" class="fin-subtab-btn" data-hist-ofensiva="7d" onclick="setHistOfensivaPeriodo('7d')">7 dias</button>
+              <button type="button" class="fin-subtab-btn active" data-hist-ofensiva="30d" onclick="setHistOfensivaPeriodo('30d')">30 dias</button>
               <button type="button" class="fin-subtab-btn" data-hist-ofensiva="90d" onclick="setHistOfensivaPeriodo('90d')">90 dias</button>
               <button type="button" class="fin-subtab-btn" data-hist-ofensiva="180d" onclick="setHistOfensivaPeriodo('180d')">180 dias</button>
             </div>
@@ -1006,7 +1043,7 @@
           <h3 id="revisar-cat-titulo" style="margin:0; font-size:16px;">Revisar categoria</h3>
           <p id="revisar-cat-sub" style="margin:6px 0 0; font-size:12px; color:var(--text-muted);"></p>
         </div>
-        <button type="button" onclick="fecharRevisaoCategoria()" style="background:none; border:none; color:var(--text-muted); font-size:22px; cursor:pointer; line-height:1;"></button>
+        <button type="button" onclick="fecharRevisaoCategoria()" style="background:none; border:none; color:var(--text-muted); font-size:22px; cursor:pointer; line-height:1;">×</button>
       </div>
       <div id="revisar-cat-lista" style="overflow:auto; padding:14px 16px 20px; flex:1;"></div>
     </div>
@@ -1015,28 +1052,28 @@
   <!-- Modal de Evento -->
   <div id="evento-modal" class="modal-overlay" style="display:none;">
     <div class="modal-card modal-form">
-      <div class="modal-icon" style="background: linear-gradient(135deg, rgba(99,102,241,0.15), rgba(139,92,246,0.1)); border-color: rgba(99,102,241,0.3);">x&</div>
+      <div class="modal-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div>
       <h3 class="modal-title" id="evento-modal-titulo">Novo Evento</h3>
       <div class="modal-form-fields">
         <input type="text" id="evento-titulo" placeholder="Título do evento" class="modal-input" />
         <textarea id="evento-descricao" placeholder="Descrição (opcional)" class="modal-input" rows="2"></textarea>
         <div class="modal-form-row">
-          <input type="date" id="evento-data" class="modal-input" />
-          <input type="time" id="evento-hora" class="modal-input" />
+          <input type="date" id="evento-data" class="modal-input" placeholder="Data" aria-label="Data do evento" />
+          <input type="time" id="evento-hora" class="modal-input" placeholder="Hora" aria-label="Hora do evento" />
         </div>
         <div class="modal-form-row">
           <select id="evento-tipo" class="modal-input">
             <option value="evento">Evento</option>
-            <option value="reuniao">x Reunião</option>
-            <option value="compromisso">â° Compromisso</option>
-            <option value="lembrete">x Lembrete</option>
+            <option value="reuniao">Reunião</option>
+            <option value="compromisso">Compromisso</option>
+            <option value="lembrete">Lembrete</option>
           </select>
           <select id="evento-cor" class="modal-input">
-            <option value="blue">x Azul</option>
-            <option value="green">xx Verde</option>
-            <option value="orange">xx Laranja</option>
-            <option value="red">x Vermelho</option>
-            <option value="purple">xx Roxo</option>
+            <option value="blue">Azul</option>
+            <option value="green">Verde</option>
+            <option value="orange">Laranja</option>
+            <option value="red">Vermelho</option>
+            <option value="purple">Roxo</option>
           </select>
         </div>
       </div>
@@ -1051,7 +1088,7 @@
   <div id="toast-container" class="toast-container"></div>
 
   <button type="button" class="assist-fab" id="assist-fab" onclick="toggleAssistente()" aria-label="Abrir Jarvis">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
     </svg>
   </button>
@@ -1064,7 +1101,7 @@
           <span class="assist-historico-sub">Histórico salvo</span>
         </div>
         <button type="button" class="assist-icon-btn" onclick="assistFecharHistorico()" title="Fechar" aria-label="Fechar histórico">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
       <button type="button" class="assist-hist-nova" onclick="assistNovaConversa()">
@@ -1081,13 +1118,13 @@
         </div>
         <div class="assist-header-actions">
           <button type="button" class="assist-icon-btn" onclick="assistNovaConversa()" title="Nova conversa" aria-label="Nova conversa">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
           <button type="button" class="assist-icon-btn" id="assist-hist-btn" onclick="assistToggleHistorico()" title="Conversas antigas" aria-label="Conversas antigas" aria-expanded="false">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
           </button>
           <button type="button" class="assist-close" id="assist-close" onclick="fecharAssistente()" aria-label="Fechar">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
       </div>
@@ -1102,7 +1139,7 @@
             <span id="assist-dash-sub" class="assist-dash-sub"></span>
           </div>
           <button type="button" class="assist-icon-btn" onclick="assistCloseDash()" aria-label="Fechar dashboard">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
         <div class="assist-dash-body" id="assist-dash-body"></div>
@@ -1133,7 +1170,7 @@
   <!-- Custom Modal -->
   <div id="custom-modal" class="modal-overlay" style="display:none;">
     <div class="modal-card">
-      <div class="modal-icon" id="modal-icon">â“</div>
+      <div class="modal-icon" id="modal-icon">?</div>
       <h3 class="modal-title" id="modal-title">Confirmar</h3>
       <p class="modal-message" id="modal-message">Tem certeza?</p>
       <div class="modal-actions">
@@ -1171,9 +1208,11 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.pluggy.ai/pluggy-connect/latest/pluggy-connect.js"></script>
-  <script src="js/fin-receitas.js?v=135"></script>
-  <script src="js/assist.js?v=135"></script>
-  <script src="app.js?v=135"></script>
+  <script src="js/fin-receitas.js?v=138"></script>
+  <script src="js/assist.js?v=138"></script>
+  <script src="app.js?v=138"></script>
+  <script src="js/visual.js?v=138"></script>
+  <script type="module" src="js/paineis/index.js?v=138"></script>
   <script>
     (function initSidebarToggle() {
       var btn = document.getElementById('sidebar-toggle');
@@ -1312,7 +1351,7 @@
             return true;
           }
           if (res.status === 401) {
-            erroEl.textContent = 'Senha mudou — digite de novo ou troque de usuário.';
+            erroEl.textContent = 'Senha mudou. Digite de novo ou troque de usuário.';
             inputSenhaWrap.style.display = '';
             inputSenha.required = true;
             if (btnTrocarUsuario) btnTrocarUsuario.style.display = 'block';
@@ -1359,7 +1398,7 @@
         if (toggleModo) {
           if (cadastroInfo.aberto) {
             toggleModo.style.display = 'block';
-            toggleModo.textContent = showCadastro ? 'Já tenho conta  entrar' : 'Primeira vez? Criar conta';
+            toggleModo.textContent = showCadastro ? 'Já tenho conta, entrar' : 'Primeira vez? Criar conta';
           } else {
             toggleModo.style.display = 'none';
           }
@@ -1520,7 +1559,7 @@
             location.href = '/?v=111';
             return;
           }
-          erroEl.textContent = d.erro || (r.status === 429 ? 'Muitas tentativas. Espera um pouco.' : 'Não deu  tenta de novo');
+          erroEl.textContent = d.erro || (r.status === 429 ? 'Muitas tentativas. Espera um pouco.' : 'Não deu, tenta de novo');
           erroEl.style.display = 'block';
         } catch (err) {
           erroEl.textContent = 'Erro de rede: ' + err.message;
@@ -1577,7 +1616,7 @@
         return;
       }
       if (Notification.permission === 'denied') {
-        status.textContent = 'Permissão de notificação BLOQUEADA — libere nas configurações do navegador.';
+        status.textContent = 'Permissão de notificação BLOQUEADA. Libere nas configurações do navegador.';
         return;
       }
 
@@ -1623,7 +1662,7 @@
           if (typeof toast === 'function') toast('Falha ao salvar subscription', 'error');
           return;
         }
-        if (typeof toast === 'function') toast('Notificações ativadas x', 'success');
+        if (typeof toast === 'function') toast('Notificações ativadas', 'success');
         _atualizarUiPush();
       } catch (e) {
         console.error('[Push] ativar falhou:', e);

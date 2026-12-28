@@ -52,9 +52,12 @@ function resetarEstadoFrontendUsuario() {
   _ofStatus = { configurado: false, items: [] };
   _estado = {};
   _estadoCarregado = false;
+  Object.keys(painelDados).forEach((k) => { delete painelDados[k]; });
+  painelDados.veio = {};
+  avisarPaineis();
   try { sessionStorage.clear(); } catch (e) { /* ok */ }
   try {
-    const keep = new Set(['app_build', 'rotina_last_login']);
+    const keep = new Set(['app_build', 'rotina_last_login', 'painel', 'painel_visto']);
     for (let i = LS.length - 1; i >= 0; i--) {
       const k = LS.key(i);
       if (k && !keep.has(k)) LS.removeItem(k);
@@ -79,6 +82,18 @@ function estadoSet(chave, valor) {
   fetch(`/api/estado/${encodeURIComponent(chave)}`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ valor: s })
   }).catch(() => {});
+}
+
+// Os paineis do Dashboard (js/paineis) leem daqui o que so existe na resposta da API
+// "veio" diz o que ja respondeu: true chegou, false falhou, sem valor ainda esta a caminho.
+const painelDados = { veio: {} };
+function avisarPaineis(novos) {
+  if (novos) Object.assign(painelDados, novos);
+  document.dispatchEvent(new CustomEvent('painel:dados'));
+}
+function fonteRespondeu(fonte, ok) {
+  if (ok || !painelDados.veio[fonte]) painelDados.veio[fonte] = ok;   // falha depois de ter chegado nao apaga a tela
+  if (!ok) avisarPaineis();
 }
 
 // =====================
@@ -353,8 +368,9 @@ function abrirSearchGlobal() {
     <div id="search-overlay" class="custom-modal" onclick="fecharSearch(event)">
       <div class="search-content">
         <div class="search-input-wrapper">
-          <span style="font-size: 20px; margin-right: 10px;">🔍</span>
-          <input type="text" id="search-input" placeholder="Buscar tarefas, transações, eventos..." autofocus>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="search-input" placeholder="Buscar tarefa, transação ou evento" autocomplete="off" enterkeyhint="search">
+          <button type="button" class="search-fechar" onclick="fecharSearch()">Fechar</button>
         </div>
         <div id="search-results" class="search-results"></div>
       </div>
@@ -363,6 +379,7 @@ function abrirSearchGlobal() {
   document.body.appendChild(modal);
 
   const input = document.getElementById('search-input');
+  input.focus();
   input.addEventListener('input', (e) => realizarBusca(e.target.value));
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') fecharSearch();
@@ -375,42 +392,31 @@ function realizarBusca(query) {
     return;
   }
 
-  const q = query.toLowerCase();
+  const q = query.trim().toLowerCase();
+  const achou = (txt) => String(txt || '').toLowerCase().includes(q);
+  const dia = (d) => String(d || '').slice(0, 10).split('-').reverse().slice(0, 2).join('/');
   const resultados = [];
 
-  // Buscar tarefas
-  allTasks.filter(t => t.titulo.toLowerCase().includes(q)).forEach(t => {
-    resultados.push({
-      tipo: '📝',
-      titulo: t.titulo,
-      desc: `${t.categoria || 'Geral'} • ${t.concluida ? '✓' : '⏳'}`,
-      id: t.id,
-      acao: () => trocarAba('rotina')
-    });
-  });
+  allTasks.filter((t) => achou(t.titulo)).forEach((t) => resultados.push({
+    aba: 'tarefas', titulo: t.titulo, dia: String(t.data_reset || ''),
+    desc: ['Tarefa', dia(t.data_reset), t.concluida ? 'concluída' : 'pendente'].filter(Boolean).join(' · ')
+  }));
+  allTransactions.filter((t) => achou(t.descricao)).forEach((t) => resultados.push({
+    aba: 'financeiro', titulo: t.descricao, dia: String(t.data || ''),
+    desc: [t.tipo === 'entrada' ? 'Entrada' : 'Saída', dia(t.data), formatBRL(t.valor)].filter(Boolean).join(' · ')
+  }));
+  (typeof allEventos !== 'undefined' ? allEventos : []).filter((e) => achou(e.titulo)).forEach((e) => resultados.push({
+    aba: 'calendario', titulo: e.titulo, dia: String(e.data || ''),
+    desc: ['Evento', dia(e.data), e.hora ? String(e.hora).slice(0, 5) : ''].filter(Boolean).join(' · ')
+  }));
+  resultados.sort((a, b) => b.dia.localeCompare(a.dia));
 
-  // Buscar transações
-  allTransactions.filter(t => t.descricao.toLowerCase().includes(q)).forEach(t => {
-    resultados.push({
-      tipo: t.tipo === 'entrada' ? '📈' : '📉',
-      titulo: t.descricao,
-      desc: `R$ ${t.valor.toFixed(2)} • ${t.categoria}`,
-      id: t.id,
-      acao: () => trocarAba('financeiro')
-    });
-  });
-
-  const html = resultados.map((r, i) => `
-    <div class="search-result-item" onclick="${r.acao.toString()}; fecharSearch()">
-      <span>${r.tipo}</span>
-      <div>
-        <div class="search-result-title">${r.titulo}</div>
-        <div class="search-result-desc">${r.desc}</div>
-      </div>
-    </div>
-  `).join('');
-
-  document.getElementById('search-results').innerHTML = html || '<div style="padding: 20px; text-align: center; color: var(--text-muted);">Nenhum resultado</div>';
+  document.getElementById('search-results').innerHTML = resultados.slice(0, 40).map((r) => `
+    <button type="button" class="search-result-item" onclick="trocarAba('${r.aba}'); fecharSearch()">
+      <span class="search-result-title">${escapeHtml(r.titulo)}</span>
+      <span class="search-result-desc">${escapeHtml(r.desc)}</span>
+    </button>
+  `).join('') || '<div class="search-result-vazio">Nada encontrado</div>';
 }
 
 function fecharSearch(e) {
@@ -842,7 +848,7 @@ function renderOrcamentosVisual() {
 
     const gasto = gastos[cat] || 0;
     const percentual = (gasto / limite) * 100;
-    const cor = percentual >= 100 ? '#f81d13' : percentual >= 80 ? '#f5a623' : '#31a24c';
+    const cor = percentual >= 100 ? 'var(--danger)' : percentual >= 80 ? 'var(--warning)' : 'var(--success)';
 
     container.innerHTML += `
       <div class="orcamento-card">
@@ -1002,7 +1008,7 @@ function analisarFinancas() {
 
   // 1. Comida da semana
   if (restanteSemana < 0) {
-    sugestoes.push({ tipo: 'alerta', texto: `Estourou o teto de comida da semana em ${formatBRL(Math.abs(restanteSemana))}. Segura o delivery até segunda — cozinha o que já tem em casa.` });
+    sugestoes.push({ tipo: 'alerta', texto: `Estourou o teto de comida da semana em ${formatBRL(Math.abs(restanteSemana))}. Segura o delivery até segunda e cozinha o que já tem em casa.` });
   } else if (gastoComidaSemana >= tetoSemana * 0.8) {
     sugestoes.push({ tipo: 'atencao', texto: `Restam só ${formatBRL(restanteSemana)} de comida nesta semana (≈ ${formatBRL(podePorDia)}/dia). Pé no freio até domingo.` });
   } else {
@@ -1034,7 +1040,7 @@ function analisarFinancas() {
   const livreDepoisFixos = rendaRef - comprometido; // = sobraMes
   const gastoVariavel = saidasMes; // saídas que o usuário registrou
   if (livreDepoisFixos > 0 && gastoVariavel > livreDepoisFixos) {
-    sugestoes.push({ tipo: 'alerta', texto: `Já gastou ${formatBRL(gastoVariavel)} este mês — acima do que sobra depois dos fixos (${formatBRL(livreDepoisFixos)}). É aqui que o cartão entra. Trava os gastos não essenciais.` });
+    sugestoes.push({ tipo: 'alerta', texto: `Já gastou ${formatBRL(gastoVariavel)} este mês, acima do que sobra depois dos fixos (${formatBRL(livreDepoisFixos)}). É aqui que o cartão entra. Trava os gastos não essenciais.` });
   }
 
   // 7. Projeção de fim do mês (ritmo de gastos)
@@ -1058,7 +1064,7 @@ function analisarFinancas() {
   } else if (rsv.mes > 0) {
     sugestoes.push({ tipo: 'atencao', texto: `Reserva do mês: ${formatBRL(rsv.mes)} de ${formatBRL(reservaMeta)}. Faltam ${formatBRL(reservaMeta - rsv.mes)} pra bater a meta. Acumulado: ${formatBRL(rsv.total)}.` });
   } else {
-    sugestoes.push({ tipo: 'atencao', texto: `Você ainda não guardou nada na reserva este mês. Meta: ${formatBRL(reservaMeta)} — é o que te tira da dependência do cartão. Clica em "+ Guardar".` });
+    sugestoes.push({ tipo: 'atencao', texto: `Você ainda não guardou nada na reserva este mês. Meta: ${formatBRL(reservaMeta)}. É ela que te tira da dependência do cartão. Clica em "+ Guardar".` });
   }
 
   return {
@@ -1082,42 +1088,42 @@ function renderAnaliseFinanceira() {
   paineis.forEach(p => { p.style.display = ''; });
   const a = analisarFinancas();
 
-  const corPote = a.restanteSemana < 0 ? '#f81d13' : (a.restanteSemana <= a.tetoSemana * 0.2 ? '#f5a623' : '#31a24c');
+  const corPote = a.restanteSemana < 0 ? 'var(--danger)' : (a.restanteSemana <= a.tetoSemana * 0.2 ? 'var(--warning)' : 'var(--success)');
   const pctComida = Math.min((a.gastoComidaSemana / a.tetoSemana) * 100, 100);
   const pctReserva = Math.min((a.reservaMes / a.reservaMeta) * 100, 100);
-  const corReserva = a.reservaMes >= a.reservaMeta ? '#31a24c' : (a.reservaMes > 0 ? '#5b7cfa' : '#8a8a8e');
+  const corReserva = a.reservaMes >= a.reservaMeta ? 'var(--success)' : (a.reservaMes > 0 ? 'var(--text-secondary)' : 'var(--text-muted)');
 
   const iconeSug = { ok: '✅', atencao: '⚠️', alerta: '🚨' };
-  const corSug = { ok: '#31a24c', atencao: '#f5a623', alerta: '#f81d13' };
+  const corSug = { ok: 'var(--success)', atencao: 'var(--warning)', alerta: 'var(--danger)' };
 
   const sugestoesHtml = a.sugestoes.map(s => `
-    <div style="display:flex; gap:10px; align-items:flex-start; padding:10px 12px; background:rgba(15,23,42,0.03); border-left:3px solid ${corSug[s.tipo]}; border-radius:8px; margin-bottom:8px;">
+    <div style="display:flex; gap:10px; align-items:flex-start; padding:10px 12px; background:rgba(255,255,255,0.03); border-left:3px solid ${corSug[s.tipo]}; border-radius:8px; margin-bottom:8px;">
       <span style="font-size:16px; line-height:1.2;">${iconeSug[s.tipo]}</span>
       <span style="font-size:13px; line-height:1.45;">${s.texto}</span>
     </div>
   `).join('');
 
   const html = `
-    <div style="background:var(--card-bg, #1c1c1e); border:1px solid rgba(15,23,42,0.08); border-radius:14px; padding:18px; margin-bottom:20px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); margin-bottom:20px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
         <h2 style="margin:0; font-size:16px;">Análise Financeira do Dia</h2>
         <span style="font-size:11px; color:var(--text-muted);">${new Date().toLocaleDateString('pt-BR', { weekday:'long', day:'2-digit', month:'long' })}</span>
       </div>
 
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; margin-bottom:16px;">
-        <div style="background:rgba(15,23,42,0.03); border-radius:10px; padding:12px;">
+        <div style="background:rgba(255,255,255,0.03); border-radius:10px; padding:12px;">
           <div style="font-size:11px; color:var(--text-muted);">Renda do mês</div>
           <div style="font-size:18px; font-weight:700;">${formatBRL(a.rendaRef)}</div>
           <div style="font-size:11px; color:var(--text-muted);">piso ${formatBRL(PLANO_FINANCEIRO.rendaPiso)} (Laranjeira + Tylty)</div>
         </div>
-        <div style="background:rgba(15,23,42,0.03); border-radius:10px; padding:12px;">
+        <div style="background:rgba(255,255,255,0.03); border-radius:10px; padding:12px;">
           <div style="font-size:11px; color:var(--text-muted);">Comprometido (fixos)</div>
-          <div style="font-size:18px; font-weight:700; color:#f5a623;">${formatBRL(a.comprometido)}</div>
+          <div style="font-size:18px; font-weight:700; color:var(--warning);">${formatBRL(a.comprometido)}</div>
           <div style="font-size:11px; color:var(--text-muted);">fixos + 2 empréstimos · Meli+ fora</div>
         </div>
-        <div style="background:rgba(15,23,42,0.03); border-radius:10px; padding:12px;">
+        <div style="background:rgba(255,255,255,0.03); border-radius:10px; padding:12px;">
           <div style="font-size:11px; color:var(--text-muted);">Sobra pro mês</div>
-          <div style="font-size:18px; font-weight:700; color:${a.sobraMes >= 0 ? '#31a24c' : '#f81d13'};">${formatBRL(a.sobraMes)}</div>
+          <div style="font-size:18px; font-weight:700; color:${a.sobraMes >= 0 ? 'var(--success)' : 'var(--danger)'};">${formatBRL(a.sobraMes)}</div>
           <div style="font-size:11px; color:var(--text-muted);">comida + reserva + folga</div>
         </div>
       </div>
@@ -1127,7 +1133,7 @@ function renderAnaliseFinanceira() {
           <span>Comida desta semana</span>
           <span style="color:var(--text-muted);">${formatBRL(a.gastoComidaSemana)} / ${formatBRL(a.tetoSemana)}</span>
         </div>
-        <div style="height:8px; background:rgba(15,23,42,0.08); border-radius:6px; overflow:hidden;">
+        <div style="height:8px; background:rgba(255,255,255,0.08); border-radius:6px; overflow:hidden;">
           <div style="height:100%; width:${pctComida}%; background:${corPote};"></div>
         </div>
       </div>
@@ -1137,10 +1143,10 @@ function renderAnaliseFinanceira() {
           <span>Reserva deste mês <span style="color:var(--text-muted);">(acumulado: ${formatBRL(a.reservaTotal)})</span></span>
           <span style="display:flex; align-items:center; gap:8px;">
             <span style="color:var(--text-muted);">${formatBRL(a.reservaMes)} / ${formatBRL(a.reservaMeta)}</span>
-            <button onclick="abrirAddReserva()" style="background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:2px 8px; font-size:11px; cursor:pointer;">+ Guardar</button>
+            <button onclick="abrirAddReserva()" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:2px 8px; font-size:11px; cursor:pointer;">+ Guardar</button>
           </span>
         </div>
-        <div style="height:8px; background:rgba(15,23,42,0.08); border-radius:6px; overflow:hidden;">
+        <div style="height:8px; background:rgba(255,255,255,0.08); border-radius:6px; overflow:hidden;">
           <div style="height:100%; width:${pctReserva}%; background:${corReserva};"></div>
         </div>
       </div>
@@ -1217,13 +1223,16 @@ function trocarSubAbaFin(id) {
     setTimeout(() => alvo.classList.remove('fin-subtab-enter', 'fin-subtab-enter-active'), 340);
   }
 
-  document.querySelectorAll('.fin-subtab-btn').forEach(btn => {
+  document.querySelectorAll('.fin-subtab-btn[data-fin-tab]').forEach(btn => {
     const ativo = btn.getAttribute('data-fin-tab') === id;
     btn.classList.toggle('active', ativo);
     if (ativo) {
       btn.classList.remove('fin-subtab-btn-pulse');
       void btn.offsetWidth;
       btn.classList.add('fin-subtab-btn-pulse');
+      // no celular as abas nao cabem na tela: traz a escolhida para o meio
+      const faixa = btn.parentElement, b = btn.getBoundingClientRect(), f = faixa.getBoundingClientRect();
+      faixa.scrollTo({ left: faixa.scrollLeft + b.left - f.left - (f.width - b.width) / 2, behavior: 'smooth' });
     }
   });
   if (id === 'fin-despesas') carregarDespesasMes();
@@ -1611,50 +1620,50 @@ function renderPJ() {
   if (!d) { painel.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">Erro ao carregar.</p>'; return; }
 
   const t = d.teto;
-  const corTeto = t.pct >= 100 ? '#f85149' : t.pct >= 80 ? '#e8950c' : '#3fb950';
+  const corTeto = t.pct >= 100 ? 'var(--danger)' : t.pct >= 80 ? 'var(--warning)' : 'var(--success)';
   const projPctTeto = (t.projecaoAno / t.limite) * 100;
   const alertaProjecao = projPctTeto >= 100
-    ? `<div style="background:rgba(248,81,73,0.12); border:1px solid rgba(248,81,73,0.3); border-radius:8px; padding:10px 12px; font-size:12px; color:#f85149; margin-top:8px;">⚠️ Projeção anual (${formatBRL(t.projecaoAno)}) ultrapassa o teto do MEI. Considere segurar o faturamento ou migrar de regime.</div>`
+    ? `<div style="background:rgba(248,113,113,0.12); border:1px solid rgba(248,113,113,0.3); border-radius:8px; padding:10px 12px; font-size:12px; color:var(--danger); margin-top:8px;">⚠️ Projeção anual (${formatBRL(t.projecaoAno)}) ultrapassa o teto do MEI. Considere segurar o faturamento ou migrar de regime.</div>`
     : projPctTeto >= 80
-    ? `<div style="background:rgba(232,149,12,0.12); border:1px solid rgba(232,149,12,0.3); border-radius:8px; padding:10px 12px; font-size:12px; color:#e8950c; margin-top:8px;">Atenção: projeção anual (${formatBRL(t.projecaoAno)}) está próxima do teto MEI (${formatBRL(t.limite)}).</div>`
+    ? `<div style="background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.3); border-radius:8px; padding:10px 12px; font-size:12px; color:var(--warning); margin-top:8px;">Atenção: projeção anual (${formatBRL(t.projecaoAno)}) está próxima do teto MEI (${formatBRL(t.limite)}).</div>`
     : '';
 
   const das = d.das.proximo;
   const dasHistoricoHtml = d.das.historico.length
     ? d.das.historico.map(h => `
         <div style="display:flex; justify-content:space-between; font-size:12px; padding:5px 0;">
-          <span>${h.ym}${h.data_pagamento ? ' <span style="color:var(--text-muted); font-size:11px;">(' + new Date(h.data_pagamento).toLocaleDateString('pt-BR') + ')</span>' : ''}</span>
-          <span style="color:${h.pago ? '#3fb950' : '#e8950c'};">${h.pago ? '✓ pago' : 'pendente'}${h.valor != null ? ' · ' + formatBRL(h.valor) : ''}</span>
+          <span>${_labelYm(h.ym)}${h.data_pagamento ? ' <span style="color:var(--text-muted); font-size:11px;">(' + new Date(`${String(h.data_pagamento).slice(0, 10)}T12:00:00`).toLocaleDateString('pt-BR') + ')</span>' : ''}</span>
+          <span style="color:${h.pago ? 'var(--success)' : 'var(--warning)'};">${h.pago ? '✓ pago' : 'pendente'}${h.valor != null ? ' · ' + formatBRL(h.valor) : ''}</span>
         </div>`).join('')
     : '<p style="font-size:11px; color:var(--text-muted);">Sem histórico.</p>';
 
   painel.innerHTML = `
     <!-- Saldo + mês atual -->
     <div style="display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap;">
-      <div style="flex:1; min-width:180px; background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:14px;">
+      <div style="flex:1; min-width:180px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
         <div style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">Caixa PJ</div>
         <div style="font-size:22px; font-weight:700;">${formatBRL(d.saldo.caixa)}</div>
-        ${d.saldo.cartao > 0 ? `<div style="font-size:11px; color:#e8950c; margin-top:4px;">Fatura cartão: −${formatBRL(d.saldo.cartao)}</div>` : ''}
+        ${d.saldo.cartao > 0 ? `<div style="font-size:11px; color:var(--warning); margin-top:4px;">Fatura cartão: −${formatBRL(d.saldo.cartao)}</div>` : ''}
       </div>
-      <div style="flex:1; min-width:180px; background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:14px;">
-        <div style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">Este mês (${d.mes.ym})</div>
-        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Receitas</span><span style="color:#3fb950;">+${formatBRL(d.mes.entradas)}</span></div>
-        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Despesas</span><span style="color:#f85149;">−${formatBRL(d.mes.saidas)}</span></div>
-        <div style="display:flex; justify-content:space-between; font-size:13px; padding:6px 0 0; margin-top:4px; border-top:1px solid rgba(15,23,42,0.08); font-weight:700;"><span>Líquido</span><span style="color:${d.mes.liquido >= 0 ? '#3fb950' : '#f85149'};">${formatBRL(d.mes.liquido)}</span></div>
+      <div style="flex:1; min-width:180px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
+        <div style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">Este mês (${_labelYm(d.mes.ym)})</div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Receitas</span><span style="color:var(--success);">+${formatBRL(d.mes.entradas)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Despesas</span><span style="color:var(--danger);">−${formatBRL(d.mes.saidas)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:13px; padding:6px 0 0; margin-top:4px; border-top:1px solid rgba(255,255,255,0.08); font-weight:700;"><span>Líquido</span><span style="color:${d.mes.liquido >= 0 ? 'var(--success)' : 'var(--danger)'};">${formatBRL(d.mes.liquido)}</span></div>
       </div>
     </div>
 
     <!-- Faturamento do ano vs teto MEI -->
-    <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:16px; margin-bottom:16px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); margin-bottom:16px;">
       <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:8px;">
         <h2 style="font-size:15px; margin:0;">Faturamento do ano</h2>
         <span style="font-size:12px; color:var(--text-muted);">Teto MEI: ${formatBRL(t.limite)}</span>
       </div>
       <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px;">
         <span style="font-weight:600;">${formatBRL(t.faturamentoAno)}</span>
-        <span style="color:${corTeto};">${t.pct.toFixed(1)}% do teto</span>
+        <span style="color:${corTeto};">${t.pct.toFixed(1).replace('.', ',')}% do teto</span>
       </div>
-      <div style="height:10px; background:rgba(15,23,42,0.08); border-radius:6px; overflow:hidden; margin-bottom:8px;">
+      <div style="height:10px; background:rgba(255,255,255,0.08); border-radius:6px; overflow:hidden; margin-bottom:8px;">
         <div style="height:100%; width:${Math.min(t.pct, 100)}%; background:${corTeto};"></div>
       </div>
       <div style="font-size:11px; color:var(--text-muted);">Restante até o teto: <b style="color:var(--text);">${formatBRL(t.restante)}</b> · Projeção do ano (ritmo atual): <b style="color:var(--text);">${formatBRL(t.projecaoAno)}</b></div>
@@ -1662,20 +1671,20 @@ function renderPJ() {
     </div>
 
     <!-- DAS -->
-    <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:16px; margin-bottom:16px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); margin-bottom:16px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <h2 style="font-size:15px; margin:0;">DAS mensal</h2>
         <span style="font-size:12px; color:var(--text-muted);">Vence dia 20 de cada mês</span>
       </div>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding:10px 12px; background:rgba(15,23,42,0.03); border-radius:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding:10px 12px; background:rgba(255,255,255,0.03); border-radius:8px;">
         <div>
-          <div style="font-size:13px;">Próximo: <b>${das.ym}</b> <span style="color:var(--text-muted); font-size:11px;">(vence ${new Date(das.venc).toLocaleDateString('pt-BR')})</span></div>
-          <div style="font-size:11px; color:${das.pago ? '#3fb950' : '#e8950c'};">${das.pago ? '✓ pago' : 'pendente'}${das.valor ? ' · ' + formatBRL(das.valor) : ''}</div>
+          <div style="font-size:13px;">Próximo: <b>${_labelYm(das.ym)}</b> <span style="color:var(--text-muted); font-size:11px;">(vence ${new Date(`${String(das.venc).slice(0, 10)}T12:00:00`).toLocaleDateString('pt-BR')})</span></div>
+          <div style="font-size:11px; color:${das.pago ? 'var(--success)' : 'var(--warning)'};">${das.pago ? '✓ pago' : 'pendente'}${das.valor ? ' · ' + formatBRL(das.valor) : ''}</div>
         </div>
         <div style="display:flex; gap:6px;">
           ${das.pago
-            ? `<button onclick="marcarDas('${das.ym}', false)" style="background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.15); color:var(--text-secondary); border-radius:6px; padding:6px 14px; font-size:12px; cursor:pointer;">Desmarcar</button>`
-            : `<button onclick="marcarDas('${das.ym}', true)" style="background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:6px 14px; font-size:12px; cursor:pointer;">Marcar como pago</button>`}
+            ? `<button onclick="marcarDas('${das.ym}', false)" style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.15); color:var(--text-secondary); border-radius:6px; padding:6px 14px; font-size:12px; cursor:pointer;">Desmarcar</button>`
+            : `<button onclick="marcarDas('${das.ym}', true)" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:6px 14px; font-size:12px; cursor:pointer;">Marcar como pago</button>`}
         </div>
       </div>
       <details>
@@ -1684,15 +1693,15 @@ function renderPJ() {
       </details>
     </div>
 
-    <p style="font-size:11px; color:var(--text-muted);">Categorias PJ: "PJ: Receita de serviço" e "PJ: Despesa dedutível" — use na aba Categorizar pra separar dedutíveis das despesas gerais e facilitar o IRPF.</p>`;
+    <p style="font-size:11px; color:var(--text-muted);">Categorias PJ: "PJ: Receita de serviço" e "PJ: Despesa dedutível". Use na aba Categorizar pra separar dedutíveis das despesas gerais e facilitar o IRPF.</p>`;
 }
 
 async function marcarDas(ym, pago) {
   let valor;
   if (pago) {
     const r = await promptModal({
-      titulo: `DAS ${ym} — valor pago`,
-      campos: [{ name: 'valor', label: 'Valor pago (R$) — opcional', tipo: 'number', placeholder: '0,00' }]
+      titulo: `DAS ${ym}: valor pago`,
+      campos: [{ name: 'valor', label: 'Valor pago (R$), opcional', tipo: 'number', placeholder: '0,00' }]
     });
     if (!r) return;
     const v = parseFloat(String(r.valor).replace(',', '.'));
@@ -1776,7 +1785,7 @@ function renderRelatorios() {
   if (!lista || !r) { painel.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">Sem dados suficientes ainda.</p>'; return; }
 
   // Estilo helper pros chips
-  const chipStyle = ativo => `background:${ativo ? 'rgba(59,130,246,0.14)' : 'rgba(15,23,42,0.05)'}; border:1px solid ${ativo ? 'rgba(59,130,246,0.35)' : 'rgba(15,23,42,0.1)'}; color:${ativo ? 'var(--accent, var(--accent))' : 'var(--text-secondary)'}; border-radius:6px; padding:4px 10px; font-size:11px; cursor:pointer; white-space:nowrap;`;
+  const chipStyle = ativo => `background:${ativo ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.05)'}; border:1px solid ${ativo ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.1)'}; color:${ativo ? 'var(--accent, var(--accent))' : 'var(--text-secondary)'}; border-radius:6px; padding:4px 10px; font-size:11px; cursor:pointer; white-space:nowrap;`;
 
   // Chips de período custom (7d / 30d / 90d / ano)
   const chipsPeriodo = ['7d','30d','90d','ano'].map(p => {
@@ -1794,9 +1803,9 @@ function renderRelatorios() {
   const deltaSai = r.anterior.deltaSaidas;
   const deltaEnt = r.anterior.deltaEntradas;
   const setaSai = deltaSai > 0 ? '↑' : deltaSai < 0 ? '↓' : '·';
-  const corSai = deltaSai > 0 ? '#f85149' : deltaSai < 0 ? '#3fb950' : 'var(--text-muted)';
+  const corSai = deltaSai > 0 ? 'var(--danger)' : deltaSai < 0 ? 'var(--success)' : 'var(--text-muted)';
   const setaEnt = deltaEnt > 0 ? '↑' : deltaEnt < 0 ? '↓' : '·';
-  const corEnt = deltaEnt > 0 ? '#3fb950' : deltaEnt < 0 ? '#f85149' : 'var(--text-muted)';
+  const corEnt = deltaEnt > 0 ? 'var(--success)' : deltaEnt < 0 ? 'var(--danger)' : 'var(--text-muted)';
 
   // Categorias
   const maxTot = Math.max(1, ...r.categorias.map(c => c.entradas + c.saidas));
@@ -1808,9 +1817,9 @@ function renderRelatorios() {
           <div style="margin-bottom:8px;">
             <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
               <span>${escapeHtml(c.label)}</span>
-              <span style="color:var(--text-muted); font-size:11px;">${c.entradas > 0 ? '<span style="color:#3fb950;">+'+formatBRL(c.entradas)+'</span> ' : ''}${c.saidas > 0 ? '<span style="color:#f85149;">−'+formatBRL(c.saidas)+'</span>' : ''}</span>
+              <span style="color:var(--text-muted); font-size:11px;">${c.entradas > 0 ? '<span style="color:var(--success);">+'+formatBRL(c.entradas)+'</span> ' : ''}${c.saidas > 0 ? '<span style="color:var(--danger);">−'+formatBRL(c.saidas)+'</span>' : ''}</span>
             </div>
-            <div style="height:6px; background:rgba(15,23,42,0.06); border-radius:4px; overflow:hidden;">
+            <div style="height:6px; background:rgba(255,255,255,0.06); border-radius:4px; overflow:hidden;">
               <div style="height:100%; width:${pct}%; background:var(--accent, var(--accent)); opacity:0.85;"></div>
             </div>
           </div>`;
@@ -1827,39 +1836,39 @@ function renderRelatorios() {
 
     <!-- Resumo -->
     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:12px; margin-bottom:16px;">
-      <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:14px;">
+      <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
         <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">Entradas</div>
-        <div style="font-size:18px; font-weight:700; color:#3fb950;">${formatBRL(r.totais.entradas)}</div>
+        <div style="font-size:18px; font-weight:700; color:var(--success);">${formatBRL(r.totais.entradas)}</div>
         ${r.anterior.entradas > 0 ? `<div style="font-size:11px; color:${corEnt}; margin-top:2px;">${setaEnt} ${formatBRL(Math.abs(deltaEnt))} vs mês anterior</div>` : ''}
       </div>
-      <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:14px;">
+      <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
         <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">Saídas</div>
-        <div style="font-size:18px; font-weight:700; color:#f85149;">${formatBRL(r.totais.saidas)}</div>
+        <div style="font-size:18px; font-weight:700; color:var(--danger);">${formatBRL(r.totais.saidas)}</div>
         ${r.anterior.saidas > 0 ? `<div style="font-size:11px; color:${corSai}; margin-top:2px;">${setaSai} ${formatBRL(Math.abs(deltaSai))} vs mês anterior</div>` : ''}
       </div>
-      <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:14px;">
+      <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
         <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">Saldo</div>
-        <div style="font-size:18px; font-weight:700; color:${r.totais.saldo >= 0 ? '#3fb950' : '#f85149'};">${formatBRL(r.totais.saldo)}</div>
+        <div style="font-size:18px; font-weight:700; color:${r.totais.saldo >= 0 ? 'var(--success)' : 'var(--danger)'};">${formatBRL(r.totais.saldo)}</div>
         <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${r.totais.qtd} transação(ões)</div>
       </div>
     </div>
 
     <!-- PF vs PJ -->
     <div style="display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap;">
-      <div style="flex:1; min-width:180px; background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:14px;">
+      <div style="flex:1; min-width:180px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
         <div style="font-size:12px; color:var(--text-muted); font-weight:500; margin-bottom:8px; letter-spacing:0.02em;">Pessoa Física</div>
-        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span style="color:var(--text-muted);">Entradas</span><span style="color:#3fb950;">+${formatBRL(r.pf.entradas)}</span></div>
-        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span style="color:var(--text-muted);">Saídas</span><span style="color:#f85149;">−${formatBRL(r.pf.saidas)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span style="color:var(--text-muted);">Entradas</span><span style="color:var(--success);">+${formatBRL(r.pf.entradas)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span style="color:var(--text-muted);">Saídas</span><span style="color:var(--danger);">−${formatBRL(r.pf.saidas)}</span></div>
       </div>
-      <div style="flex:1; min-width:180px; background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:14px;">
+      <div style="flex:1; min-width:180px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
         <div style="font-size:12px; color:var(--text-muted); font-weight:500; margin-bottom:8px; letter-spacing:0.02em;">Pessoa Jurídica · MEI</div>
-        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span style="color:var(--text-muted);">Receitas</span><span style="color:#3fb950;">+${formatBRL(r.pj.entradas)}</span></div>
-        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span style="color:var(--text-muted);">Despesas</span><span style="color:#f85149;">−${formatBRL(r.pj.saidas)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span style="color:var(--text-muted);">Receitas</span><span style="color:var(--success);">+${formatBRL(r.pj.entradas)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span style="color:var(--text-muted);">Despesas</span><span style="color:var(--danger);">−${formatBRL(r.pj.saidas)}</span></div>
       </div>
     </div>
 
     <!-- Categorias -->
-    <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:16px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
       <h2 style="font-size:14px; margin:0 0 12px;">Movimentação por categoria</h2>
       ${catsHtml}
     </div>`;
@@ -1887,18 +1896,18 @@ function renderMetas() {
 
   const b = d.base;
   const alerta = d.insuficiente
-    ? `<div style="background:rgba(248,81,73,0.12); border:1px solid rgba(248,81,73,0.3); border-radius:8px; padding:10px 12px; font-size:12px; color:#f85149; margin-bottom:14px;">⚠️ No ritmo atual, você não consegue manter todas as metas com prazo. Considere alongar algum prazo ou reduzir o valor de alguma.</div>`
+    ? `<div style="background:rgba(248,113,113,0.12); border:1px solid rgba(248,113,113,0.3); border-radius:8px; padding:10px 12px; font-size:12px; color:var(--danger); margin-bottom:14px;">⚠️ No ritmo atual, você não consegue manter todas as metas com prazo. Considere alongar algum prazo ou reduzir o valor de alguma.</div>`
     : '';
 
   const painelBase = `
-    <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:16px; margin-bottom:16px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); margin-bottom:16px;">
       <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">Planejamento baseado nos últimos ${b.mesesAmostra} meses</div>
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px;">
         <div><div style="font-size:11px; color:var(--text-muted);">Renda média</div><div style="font-size:16px; font-weight:600;">${formatBRL(b.rendaMedia)}</div></div>
         <div><div style="font-size:11px; color:var(--text-muted);">Gasto médio</div><div style="font-size:16px; font-weight:600;">${formatBRL(b.gastoMedio)}</div></div>
-        <div><div style="font-size:11px; color:var(--text-muted);">Sobra estimada</div><div style="font-size:16px; font-weight:600; color:${b.sobraEstimada > 0 ? '#3fb950' : 'var(--text-primary)'};">${formatBRL(b.sobraEstimada)}</div></div>
+        <div><div style="font-size:11px; color:var(--text-muted);">Sobra estimada</div><div style="font-size:16px; font-weight:600; color:${b.sobraEstimada > 0 ? 'var(--success)' : 'var(--text-primary)'};">${formatBRL(b.sobraEstimada)}</div></div>
         <div><div style="font-size:11px; color:var(--text-muted);">Já comprometido em metas</div><div style="font-size:16px; font-weight:600;">${formatBRL(d.compromissosMensais)}</div></div>
-        <div><div style="font-size:11px; color:var(--text-muted);">Livre pra metas s/ prazo</div><div style="font-size:16px; font-weight:600; color:${d.livre > 0 ? '#3fb950' : '#f85149'};">${formatBRL(d.livre)}</div></div>
+        <div><div style="font-size:11px; color:var(--text-muted);">Livre pra metas s/ prazo</div><div style="font-size:16px; font-weight:600; color:${d.livre > 0 ? 'var(--success)' : 'var(--danger)'};">${formatBRL(d.livre)}</div></div>
       </div>
     </div>
     ${alerta}`;
@@ -1913,10 +1922,10 @@ function renderMetas() {
       ? `<span style="color:var(--text-muted); font-size:12px;">Guarde <b style="color:var(--text);">${formatBRL(m.mensalNecessario)}/mês</b></span>`
       : '';
     const statusBadge = m.concluida
-      ? '<span style="font-size:10px; background:rgba(63,185,80,0.2); color:#3fb950; padding:2px 8px; border-radius:6px;">concluída</span>'
+      ? '<span style="font-size:10px; background:rgba(52,211,153,0.2); color:var(--success); padding:2px 8px; border-radius:6px;">concluída</span>'
       : '';
     return `
-      <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:14px; margin-bottom:10px;">
+      <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); margin-bottom:10px;">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
           <div style="flex:1;">
             <div style="display:flex; align-items:center; gap:8px; margin-bottom:2px;">
@@ -1930,13 +1939,13 @@ function renderMetas() {
             ${mensalTxt}
           </div>
         </div>
-        <div style="height:6px; background:rgba(15,23,42,0.06); border-radius:4px; overflow:hidden; margin-bottom:10px;">
+        <div style="height:6px; background:rgba(255,255,255,0.06); border-radius:4px; overflow:hidden; margin-bottom:10px;">
           <div style="height:100%; width:${pct}%; background:${cor}; opacity:${pct >= 66 ? 0.9 : pct >= 33 ? 0.6 : 0.4};"></div>
         </div>
         <div style="display:flex; gap:6px;">
-          <button onclick="depositarMeta(${m.id}, '${escapeHtml(m.nome).replace(/'/g, "\\'")}')" ${m.concluida ? 'disabled' : ''} style="flex:1; background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:6px; font-size:11px; cursor:pointer; ${m.concluida ? 'opacity:0.4; cursor:not-allowed;' : ''}">+ Guardar</button>
-          <button onclick="editarMeta(${m.id})" style="background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.15); color:var(--text-secondary); border-radius:6px; padding:6px 12px; font-size:11px; cursor:pointer;">Editar</button>
-          <button onclick="removerMeta(${m.id}, '${escapeHtml(m.nome).replace(/'/g, "\\'")}')" style="background:transparent; border:1px solid rgba(248,81,73,0.35); color:#f85149; border-radius:6px; padding:6px 12px; font-size:11px; cursor:pointer;">Remover</button>
+          <button onclick="depositarMeta(${m.id}, '${escapeHtml(m.nome).replace(/'/g, "\\'")}')" ${m.concluida ? 'disabled' : ''} style="flex:1; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:6px; font-size:11px; cursor:pointer; ${m.concluida ? 'opacity:0.4; cursor:not-allowed;' : ''}">+ Guardar</button>
+          <button onclick="editarMeta(${m.id})" style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.15); color:var(--text-secondary); border-radius:6px; padding:6px 12px; font-size:11px; cursor:pointer;">Editar</button>
+          <button onclick="removerMeta(${m.id}, '${escapeHtml(m.nome).replace(/'/g, "\\'")}')" style="background:transparent; border:1px solid rgba(248,113,113,0.35); color:var(--danger); border-radius:6px; padding:6px 12px; font-size:11px; cursor:pointer;">Remover</button>
         </div>
       </div>`;
   }).join('');
@@ -1950,10 +1959,10 @@ function renderMetas() {
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
       <h2 style="font-size:15px; margin:0;">Suas metas</h2>
       <div style="display:flex; gap:6px;">
-        <button onclick="novaMetaIA()" title="Descreva em uma frase e a IA cria a meta" style="background:rgba(59,130,246,0.12); border:1px solid rgba(59,130,246,0.35); color:var(--accent, var(--accent)); border-radius:6px; padding:6px 12px; font-size:12px; cursor:pointer; display:flex; align-items:center; gap:4px;">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2l1.5 4.5L18 8l-4.5 1.5L12 14l-1.5-4.5L6 8l4.5-1.5z"/></svg>Criar com IA
+        <button onclick="novaMetaIA()" title="Descreva em uma frase e a IA cria a meta" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); color:var(--accent, var(--accent)); border-radius:6px; padding:6px 12px; font-size:12px; cursor:pointer; display:flex; align-items:center; gap:4px;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 2l1.5 4.5L18 8l-4.5 1.5L12 14l-1.5-4.5L6 8l4.5-1.5z"/></svg>Criar com IA
         </button>
-        <button onclick="novaMeta()" style="background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:6px 14px; font-size:12px; cursor:pointer;">+ Nova meta</button>
+        <button onclick="novaMeta()" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:6px 14px; font-size:12px; cursor:pointer;">+ Nova meta</button>
       </div>
     </div>
     ${listaHtml}`;
@@ -1975,20 +1984,20 @@ async function analisarDiaIA() {
     });
     const d = await res.json();
     if (!res.ok) {
-      box.innerHTML = `<span style="color:#f85149;">${escapeHtml(d.erro || 'Erro na IA')}</span>`;
+      box.innerHTML = `<span style="color:var(--danger);">${escapeHtml(d.erro || 'Erro na IA')}</span>`;
       return;
     }
     // Formata parágrafos: divide por \n\n
     const paragrafos = String(d.analise || '').split(/\n\n+/).map(p => `<p style="margin:0 0 10px;">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
     box.innerHTML = `
       <div style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-muted); margin-bottom:10px;">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color:var(--accent, var(--accent));"><path d="M12 2l1.5 4.5L18 8l-4.5 1.5L12 14l-1.5-4.5L6 8l4.5-1.5z"/></svg>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" style="color:var(--accent, var(--accent));"><path d="M12 2l1.5 4.5L18 8l-4.5 1.5L12 14l-1.5-4.5L6 8l4.5-1.5z"/></svg>
         Análise gerada pela IA
         <button onclick="document.getElementById('analise-ia-box').style.display='none'" style="margin-left:auto; background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:14px;">✕</button>
       </div>
       ${paragrafos}`;
   } catch (e) {
-    box.innerHTML = `<span style="color:#f85149;">Erro: ${escapeHtml(e.message || 'sem conexão')}</span>`;
+    box.innerHTML = `<span style="color:var(--danger);">Erro: ${escapeHtml(e.message || 'sem conexão')}</span>`;
   } finally {
     btn.disabled = false;
     btn.innerHTML = btnOld;
@@ -2147,13 +2156,13 @@ function renderApostas() {
   // Resumo
   const resumo = `
     <div style="display:flex; gap:12px; margin-bottom:24px; flex-wrap:wrap;">
-      <div style="flex:1; min-width:180px; background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:16px;">
+      <div style="flex:1; min-width:180px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
         <div style="font-size:12px; color:var(--text-muted); margin-bottom:8px;">Minhas apostas</div>
-        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Apostado</span><span style="color:#f81d13;">−${formatBRL(d.minhas.apostado)}</span></div>
-        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Ganho</span><span style="color:#31a24c;">+${formatBRL(d.minhas.ganho)}</span></div>
-        <div style="display:flex; justify-content:space-between; font-size:14px; padding:6px 0 0; margin-top:4px; border-top:1px solid rgba(15,23,42,0.08); font-weight:700;"><span>Líquido</span><span style="color:${d.minhas.liquido >= 0 ? '#31a24c' : '#f81d13'};">${formatBRL(d.minhas.liquido)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Apostado</span><span style="color:var(--danger);">−${formatBRL(d.minhas.apostado)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>Ganho</span><span style="color:var(--success);">+${formatBRL(d.minhas.ganho)}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:14px; padding:6px 0 0; margin-top:4px; border-top:1px solid rgba(255,255,255,0.08); font-weight:700;"><span>Líquido</span><span style="color:${d.minhas.liquido >= 0 ? 'var(--success)' : 'var(--danger)'};">${formatBRL(d.minhas.liquido)}</span></div>
       </div>
-      <div style="flex:1; min-width:180px; background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:16px;">
+      <div style="flex:1; min-width:180px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
         <div style="font-size:12px; color:var(--text-muted); margin-bottom:8px;">A receber de amigos</div>
         <div style="font-size:22px; font-weight:700;">${formatBRL(d.totalReceber)}</div>
         <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">${d.amigos.filter(a => a.status === 'pendente').length} amigo(s) com saldo em aberto</div>
@@ -2166,17 +2175,17 @@ function renderApostas() {
     const s = p.tipo === 'entrada' ? '+' : '−';
     const nome = escapeHtml(limparDescricao(p.descricao).slice(0, 34)) || 'Aposta';
     return `
-      <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:10px; padding:10px 12px; margin-bottom:8px;">
+      <div style="background:var(--bg-card); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:10px 12px; margin-bottom:8px;">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
           <span style="font-size:13px; font-weight:500;">${nome}<br><span style="font-size:11px; color:var(--text-muted); font-weight:400;">${dt} · ${escapeHtml(p.banco || '')}</span></span>
-          <span style="color:${p.tipo === 'entrada' ? '#31a24c' : '#f81d13'}; font-size:13px; white-space:nowrap;">${s}${formatBRL(Number(p.valor))}</span>
+          <span style="color:${p.tipo === 'entrada' ? 'var(--success)' : 'var(--danger)'}; font-size:13px; white-space:nowrap;">${s}${formatBRL(Number(p.valor))}</span>
         </div>
         <div style="display:flex; gap:6px; margin-bottom:6px;">
-          <button onclick="apostaClassificar('${p.id}','eu')" style="flex:1; background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:6px; font-size:11px; cursor:pointer;">Fui eu</button>
-          <button onclick="apostaClassificarAmigo('${p.id}')" style="flex:1; background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:6px; font-size:11px; cursor:pointer;">De um amigo</button>
-          <button onclick="abrirApostaConjunto('${p.id}', ${Number(p.valor)})" style="flex:1; background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.15); color:var(--text-secondary); border-radius:6px; padding:6px; font-size:11px; cursor:pointer;">Em conjunto</button>
+          <button onclick="apostaClassificar('${p.id}','eu')" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:6px; font-size:11px; cursor:pointer;">Fui eu</button>
+          <button onclick="apostaClassificarAmigo('${p.id}')" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:6px; font-size:11px; cursor:pointer;">De um amigo</button>
+          <button onclick="abrirApostaConjunto('${p.id}', ${Number(p.valor)})" style="flex:1; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.15); color:var(--text-secondary); border-radius:6px; padding:6px; font-size:11px; cursor:pointer;">Em conjunto</button>
         </div>
-        <button onclick="abrirNaoEhAposta('${p.id}')" style="width:100%; background:transparent; border:1px solid rgba(248,81,73,0.35); color:#f85149; border-radius:6px; padding:5px; font-size:11px; cursor:pointer;">Não é aposta</button>
+        <button onclick="abrirNaoEhAposta('${p.id}')" style="width:100%; background:transparent; border:1px solid rgba(248,113,113,0.35); color:var(--danger); border-radius:6px; padding:5px; font-size:11px; cursor:pointer;">Não é aposta</button>
       </div>`;
   }
   const pendSaidas = (d.pendentes || []).filter(p => p.tipo === 'saida');
@@ -2194,8 +2203,8 @@ function renderApostas() {
     pendHtml = '<p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">Nenhuma aposta pra classificar. 🎯</p>';
   } else {
     pendHtml = '<h2 style="font-size:15px; margin:0 0 4px;">Apostas pra classificar</h2><p style="font-size:12px; color:var(--text-muted); margin:0 0 12px;">Quem apostou? Em conjunto = parte sua + parte do amigo.</p>';
-    if (pendSaidas.length) pendHtml += `<div style="font-size:12px; font-weight:600; color:var(--text-muted); margin:6px 0;">Saídas — apostas feitas (${pendSaidas.length})</div>` + saidasVisiveis.map(cardPend).join('');
-    if (pendEntradas.length) pendHtml += `<div style="font-size:12px; font-weight:600; color:var(--text-muted); margin:14px 0 6px;">Entradas — recebido / ganho (${pendEntradas.length})</div>` + entradasVisiveis.map(cardPend).join('');
+    if (pendSaidas.length) pendHtml += `<div style="font-size:12px; font-weight:600; color:var(--text-muted); margin:6px 0;">Saídas: apostas feitas (${pendSaidas.length})</div>` + saidasVisiveis.map(cardPend).join('');
+    if (pendEntradas.length) pendHtml += `<div style="font-size:12px; font-weight:600; color:var(--text-muted); margin:14px 0 6px;">Entradas: recebido / ganho (${pendEntradas.length})</div>` + entradasVisiveis.map(cardPend).join('');
     if (totalEscondidas > 0) {
       pendHtml += `<button onclick="window._apostasMostrarTodas = true; renderApostas();" style="width:100%; background:transparent; border:1px dashed var(--border-strong); color:var(--text-secondary); border-radius:8px; padding:10px; font-size:13px; cursor:pointer; margin-top:8px;">Ver todas as ${d.pendentes.length} pendentes (+${totalEscondidas} escondidas)</button>`;
     } else if (mostrarTodasApostas && d.pendentes.length > LIMITE * 2) {
@@ -2206,18 +2215,18 @@ function renderApostas() {
   // Acerto de contas por amigo
   const amigosHtml = d.amigos.length
     ? d.amigos.map(a => {
-        const cor = a.status === 'quitado' ? '#31a24c' : '#e8950c';
+        const cor = a.status === 'quitado' ? 'var(--success)' : 'var(--warning)';
         return `
-          <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-left:3px solid ${cor}; border-radius:10px; padding:12px; margin-bottom:8px;">
+          <div style="background:var(--bg-card); border:1px solid rgba(255,255,255,0.08); border-left:3px solid ${cor}; border-radius:10px; padding:12px; margin-bottom:8px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
               <span style="font-weight:600;">${escapeHtml(a.amigo)}</span>
-              <span style="font-size:11px; background:${a.status === 'quitado' ? 'rgba(49,162,76,0.2)' : 'rgba(232,149,12,0.2)'}; color:${cor}; padding:2px 8px; border-radius:6px;">${a.status === 'quitado' ? 'quitado' : 'te deve ' + formatBRL(a.saldo)}</span>
+              <span style="font-size:11px; background:${a.status === 'quitado' ? 'rgba(52,211,153,0.2)' : 'rgba(251,191,36,0.2)'}; color:${cor}; padding:2px 8px; border-radius:6px;">${a.status === 'quitado' ? 'quitado' : 'te deve ' + formatBRL(a.saldo)}</span>
             </div>
             <div style="font-size:11px; color:var(--text-muted); display:flex; gap:14px;">
               <span>Apostei por ele: ${formatBRL(a.apostado)}</span>
               <span>Já me pagou: ${formatBRL(a.recebido + a.pago)}</span>
             </div>
-            <button onclick="registrarPagamentoAmigo('${escapeHtml(a.amigo).replace(/'/g, "\\'")}')" style="margin-top:8px; background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:4px 12px; font-size:11px; cursor:pointer;">Registrar pagamento</button>
+            <button onclick="registrarPagamentoAmigo('${escapeHtml(a.amigo).replace(/'/g, "\\'")}')" style="margin-top:8px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:4px 12px; font-size:11px; cursor:pointer;">Registrar pagamento</button>
           </div>`;
       }).join('')
     : '<p style="color:var(--text-muted); font-size:12px;">Nenhum amigo com apostas ainda.</p>';
@@ -2267,11 +2276,11 @@ function abrirApostaConjunto(id, valorTotal) {
           <p style="font-size:12px; color:var(--text-muted); margin-bottom:14px;">Total da aposta: <b>${formatBRL(total)}</b></p>
           <div style="margin-bottom:12px;">
             <label style="font-size:13px; display:block; margin-bottom:4px;">Amigo que apostou junto</label>
-            <input type="text" id="conj-amigo" placeholder="Nome do amigo" style="width:100%; background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.1); color:var(--text); border-radius:6px; padding:8px; font-size:13px;">
+            <input type="text" id="conj-amigo" placeholder="Nome do amigo" style="width:100%; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:var(--text); border-radius:6px; padding:8px; font-size:13px;">
           </div>
           <div style="margin-bottom:12px;">
             <label style="font-size:13px; display:block; margin-bottom:4px;">Minha parte (R$)</label>
-            <input type="number" id="conj-minha" value="${metade}" step="0.01" oninput="_conjAtualiza(${total})" style="width:100%; background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.1); color:var(--text); border-radius:6px; padding:8px; font-size:13px;">
+            <input type="number" id="conj-minha" value="${metade}" step="0.01" oninput="_conjAtualiza(${total})" style="width:100%; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:var(--text); border-radius:6px; padding:8px; font-size:13px;">
           </div>
           <div style="font-size:13px; color:var(--text-muted);">Parte do amigo: <b id="conj-amigo-valor" style="color:var(--text);">${formatBRL(total / 2)}</b></div>
         </div>
@@ -2318,7 +2327,7 @@ function abrirNaoEhAposta(id) {
           <button class="modal-close" onclick="fecharNaoEhAposta()">✕</button>
         </div>
         <div class="modal-body">
-          <p style="font-size:12px; color:var(--text-muted); margin-bottom:14px;">Essa transação não é aposta. Escolha a categoria correta — se houver uma regra aprendida errada, ela também será removida.</p>
+          <p style="font-size:12px; color:var(--text-muted); margin-bottom:14px;">Essa transação não é aposta. Escolha a categoria correta. Se houver uma regra aprendida errada, ela também será removida.</p>
           <div style="display:flex; gap:8px;">
             ${_catAutocompleteHtml('nao-aposta-cat', 'outros')}
           </div>
@@ -2394,10 +2403,10 @@ async function carregarAlertas() {
   const hoje = hojeLocal();
   if (estadoGet('ultimoAlertaData') === hoje) return;
   estadoSet('ultimoAlertaData', hoje);
-  alertas.slice(0, 3).forEach((a, i) => {
-    const label = LABELS_CAT_ALERTA[a.categoria] || a.categoria;
-    setTimeout(() => toast(`⚠️ ${label}: R$ ${a.atual.toFixed(2)} este mês — ${a.acima}% acima da média`, 'info'), 1500 + i * 800);
-  });
+  // um aviso so, com todas: tres empilhados cobriam meia tela no celular
+  const lista = alertas.slice(0, 3).map((a) =>
+    `${LABELS_CAT_ALERTA[a.categoria] || a.categoria} +${a.acima}%${dashValoresVisiveis ? ` (${formatBRL(a.atual)})` : ''}`);
+  setTimeout(() => toast(`Acima da média este mês: ${lista.join(', ')}`, 'info'), 1500);
 }
 
 // =====================
@@ -2426,7 +2435,7 @@ async function carregarCategorizar() {
 
 function _catLabel(id) {
   const c = _catLista.find(x => x.id === id);
-  return c ? c.label : id;
+  return c ? c.label : (LABELS_CAT_ALERTA[id] || id);
 }
 
 // Limpa códigos/números da descrição pra exibir só o nome legível
@@ -2456,7 +2465,7 @@ function _catAutocompleteHtml(inputId, sel) {
   return `
     <input type="text" id="${inputId}" list="${listId}" value="${escapeHtml(valor)}"
       placeholder="Categoria ou descreva pra IA (ex: 'ração cachorro')"
-      style="flex:1; background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.1); color:var(--text); border-radius:6px; padding:6px 8px; font-size:12px;">
+      style="flex:1; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:var(--text); border-radius:6px; padding:6px 8px; font-size:12px;">
     <datalist id="${listId}">${opts}</datalist>`;
 }
 
@@ -2515,11 +2524,11 @@ function promptModal({ titulo, campos, submitLabel = 'Salvar' }) {
     const camposHtml = campos.map(c => {
       const inputHtml = c.tipo === 'textarea'
         ? `<textarea id="${id}-${c.name}" placeholder="${escapeHtml(c.placeholder || '')}" rows="3"
-            style="width:100%; background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.1); color:var(--text); border-radius:6px; padding:8px; font-size:13px; resize:vertical; font-family:inherit; box-sizing:border-box;">${escapeHtml(c.valor == null ? '' : String(c.valor))}</textarea>`
+            style="width:100%; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:var(--text); border-radius:6px; padding:8px; font-size:13px; resize:vertical; font-family:inherit; box-sizing:border-box;">${escapeHtml(c.valor == null ? '' : String(c.valor))}</textarea>`
         : `<input id="${id}-${c.name}" type="${c.tipo || 'text'}" ${c.tipo === 'number' ? 'step="0.01"' : ''}
             value="${escapeHtml(c.valor == null ? '' : String(c.valor))}"
             placeholder="${escapeHtml(c.placeholder || '')}"
-            style="width:100%; background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.1); color:var(--text); border-radius:6px; padding:8px; font-size:13px; box-sizing:border-box;">`;
+            style="width:100%; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:var(--text); border-radius:6px; padding:8px; font-size:13px; box-sizing:border-box;">`;
       return `
       <div style="margin-bottom:12px;">
         <label style="font-size:13px; display:block; margin-bottom:4px;">${escapeHtml(c.label || c.name)}</label>
@@ -2612,18 +2621,18 @@ function renderCategorizar() {
         const valorEsc = Number(p.total) || 0;
         const tipoEsc = p.tipo || '';
         return `
-          <div data-cat-card="${encodeURIComponent(p.chave)}" style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:10px; padding:12px; margin-bottom:8px; overflow:hidden;">
+          <div data-cat-card="${encodeURIComponent(p.chave)}" style="background:var(--bg-card); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:12px; margin-bottom:8px; overflow:hidden;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
               <span style="font-size:13px; flex:1; font-weight:500;">${escapeHtml(limparDescricao(p.exemplo).slice(0, 44))}</span>
               <span style="font-size:12px; color:var(--text-muted); white-space:nowrap;">${p.qtd}x · ${simbolo}${formatBRL(Number(p.total))}</span>
             </div>
-            <div style="background:rgba(15,23,42,0.02); border-radius:6px; padding:6px 10px; margin-bottom:8px;">${txHtml}${maisTxt}</div>
+            <div style="background:rgba(255,255,255,0.02); border-radius:6px; padding:6px 10px; margin-bottom:8px;">${txHtml}${maisTxt}</div>
             <div style="display:flex; gap:8px; align-items:stretch;">
               ${_catAutocompleteHtml(`cat-sel-${p.chave}`, sug)}
-              <button onclick="sugerirCategoriaIA('${p.chave}', ${exemploEsc}, ${valorEsc}, '${tipoEsc}')" title="Sugerir com IA (Claude)" style="background:rgba(59,130,246,0.12); border:1px solid rgba(59,130,246,0.35); color:var(--accent, var(--accent)); border-radius:6px; padding:6px 12px; font-size:12px; cursor:pointer; display:flex; align-items:center; gap:4px;">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2l1.5 4.5L18 8l-4.5 1.5L12 14l-1.5-4.5L6 8l4.5-1.5z"/></svg>IA
+              <button onclick="sugerirCategoriaIA('${p.chave}', ${exemploEsc}, ${valorEsc}, '${tipoEsc}')" title="Sugerir com IA (Claude)" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); color:var(--accent, var(--accent)); border-radius:6px; padding:6px 12px; font-size:12px; cursor:pointer; display:flex; align-items:center; gap:4px;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 2l1.5 4.5L18 8l-4.5 1.5L12 14l-1.5-4.5L6 8l4.5-1.5z"/></svg>IA
               </button>
-              <button onclick="aplicarCategoria('${p.chave}', ${exemploEsc})" style="background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:6px 14px; font-size:12px; cursor:pointer;">Aplicar</button>
+              <button onclick="aplicarCategoria('${p.chave}', ${exemploEsc})" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:6px 14px; font-size:12px; cursor:pointer;">Aplicar</button>
             </div>
             <div id="ia-motivo-${p.chave}" style="font-size:11px; color:var(--text-muted); margin-top:6px; padding-left:2px; display:none;"></div>
           </div>`;
@@ -2632,11 +2641,11 @@ function renderCategorizar() {
   const regrasHtml = _catRegras.length === 0
     ? '<p style="color:var(--text-muted); font-size:12px;">Nenhuma regra aprendida ainda.</p>'
     : _catRegras.map(r => `
-        <div style="display:flex; align-items:center; gap:8px; padding:7px 10px; background:rgba(15,23,42,0.03); border-radius:8px; margin-bottom:6px;">
+        <div style="display:flex; align-items:center; gap:8px; padding:7px 10px; background:rgba(255,255,255,0.03); border-radius:8px; margin-bottom:6px;">
           <span style="flex:1; font-size:12px;">${escapeHtml(limparDescricao(r.exemplo || r.chave).slice(0, 36))}</span>
           ${_catAutocompleteHtml(`regra-sel-${r.chave}`, r.categoria).replace('style="flex:1;', 'style="flex:0 0 160px;')}
-          <button onclick="salvarEdicaoRegra('${r.chave}')" style="background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:3px 10px; font-size:11px; cursor:pointer;">Salvar</button>
-          <span onclick="removerRegra('${r.chave}')" style="cursor:pointer; color:#f81d13; font-size:13px;">✕</span>
+          <button onclick="salvarEdicaoRegra('${r.chave}')" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:3px 10px; font-size:11px; cursor:pointer;">Salvar</button>
+          <span onclick="removerRegra('${r.chave}')" style="cursor:pointer; color:var(--danger); font-size:13px;">✕</span>
         </div>`).join('');
 
   const toggleBtn = escondidos > 0
@@ -2651,7 +2660,7 @@ function renderCategorizar() {
         <h2 style="font-size:15px; margin:0;">Pra categorizar</h2>
         <span style="font-size:11px; color:var(--text-muted);">${total} estabelecimento(s) · ordenados por valor</span>
       </div>
-      <p style="font-size:12px; color:var(--text-muted); margin:0 0 12px;">Categorize uma vez e o app aprende — as próximas transações do mesmo lugar entram sozinhas.</p>
+      <p style="font-size:12px; color:var(--text-muted); margin:0 0 12px;">Categorize uma vez e o app aprende: as próximas transações do mesmo lugar entram sozinhas.</p>
       ${filaHtml}
       ${toggleBtn}
     </div>
@@ -2685,7 +2694,7 @@ async function sugerirCategoriaIA(chave, exemplo, valor, tipo) {
     const d = await res.json();
     if (!res.ok) {
       toast(d.erro || 'Erro na IA', 'error');
-      if (motivoEl) { motivoEl.textContent = d.erro || 'Erro'; motivoEl.style.display = 'block'; motivoEl.style.color = '#f85149'; }
+      if (motivoEl) { motivoEl.textContent = d.erro || 'Erro'; motivoEl.style.display = 'block'; motivoEl.style.color = 'var(--danger)'; }
       return;
     }
     el.value = d.label || '';
@@ -2806,14 +2815,14 @@ async function renderOrcamentosCategorias() {
       const lim = limites[c.id];
       const g = gasto[c.id] || 0;
       const pct = (g / lim) * 100;
-      const cor = pct >= 100 ? '#f81d13' : pct >= 80 ? '#e8950c' : '#31a24c';
+      const cor = pct >= 100 ? 'var(--danger)' : pct >= 80 ? 'var(--warning)' : 'var(--success)';
       return `
         <div style="margin-bottom:12px;">
           <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
             <span>${c.label}</span>
             <span style="color:var(--text-muted);">${formatBRL(g)} / ${formatBRL(lim)}</span>
           </div>
-          <div style="height:8px; background:rgba(15,23,42,0.08); border-radius:6px; overflow:hidden;">
+          <div style="height:8px; background:rgba(255,255,255,0.08); border-radius:6px; overflow:hidden;">
             <div style="height:100%; width:${Math.min(pct, 100)}%; background:${cor};"></div>
           </div>
           ${pct >= 80 ? `<div style="font-size:11px; color:${cor}; margin-top:3px;">${pct >= 100 ? 'Estourou o limite!' : 'Atenção: ' + Math.round(pct) + '% do limite'}</div>` : ''}
@@ -2822,10 +2831,10 @@ async function renderOrcamentosCategorias() {
   }
 
   painel.innerHTML = `
-    <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:16px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <span style="font-size:12px; color:var(--text-muted);">Teto mensal por categoria (mês atual)</span>
-        <button onclick="abrirConfigOrcamentosCat()" style="background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:4px 12px; font-size:12px; cursor:pointer;">Configurar</button>
+        <button onclick="abrirConfigOrcamentosCat()" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:4px 12px; font-size:12px; cursor:pointer;">Configurar</button>
       </div>
       ${barras}
     </div>`;
@@ -2836,7 +2845,7 @@ function abrirConfigOrcamentosCat() {
   const inputs = _catLista.map(c => `
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
       <label style="font-size:13px;">${c.label}</label>
-      <input type="number" id="orc-${c.id}" value="${limites[c.id] || ''}" placeholder="sem limite" step="0.01" style="width:130px; background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.1); color:var(--text); border-radius:6px; padding:6px; font-size:13px;">
+      <input type="number" id="orc-${c.id}" value="${limites[c.id] || ''}" placeholder="sem limite" step="0.01" style="width:130px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:var(--text); border-radius:6px; padding:6px; font-size:13px;">
     </div>`).join('');
   const modal = document.createElement('div');
   modal.id = 'orc-cat-modal';
@@ -2908,11 +2917,11 @@ function _chipStatusSync(sync) {
   if (!sync) return '';
   const h = sync.horas_desde_sync;
   let cor, texto;
-  if (sync.auto_sync) { cor = '#3fb950'; texto = 'auto'; }
-  else if (h === null || h === undefined) { cor = '#6e6e78'; texto = 'nunca'; }
-  else if (h < 24) { cor = '#3fb950'; texto = `${h}h atrás`; }
-  else if (h < 48) { cor = '#e8950c'; texto = `${Math.floor(h/24)}d atrás`; }
-  else { cor = '#f85149'; texto = `${Math.floor(h/24)}d atrás`; }
+  if (sync.auto_sync) { cor = 'var(--success)'; texto = 'auto'; }
+  else if (h === null || h === undefined) { cor = 'var(--text-muted)'; texto = 'nunca'; }
+  else if (h < 24) { cor = 'var(--success)'; texto = `${h}h atrás`; }
+  else if (h < 48) { cor = 'var(--warning)'; texto = `${Math.floor(h/24)}d atrás`; }
+  else { cor = 'var(--danger)'; texto = `${Math.floor(h/24)}d atrás`; }
   return `<span title="${sync.ultima_sync || 'sem data'}" style="display:inline-flex; align-items:center; gap:6px; font-size:11px; color:var(--text-muted);">
     <span style="width:6px; height:6px; border-radius:50%; background:${cor};"></span>${texto}
   </span>`;
@@ -2934,7 +2943,7 @@ async function reconectarConta(itemId) {
       connectToken: d.accessToken,
       includeSandbox: false,
       onSuccess: async () => {
-        toast('Reconectado — sincronizando…', 'success');
+        toast('Reconectado, sincronizando…', 'success');
         try { await fetch('/api/openfinance/sync', { method: 'POST', headers: { 'Content-Type':'application/json' }, body: JSON.stringify({ itemId }) }); } catch (e) {}
         carregarContas();
       },
@@ -2949,11 +2958,11 @@ async function reconectarConta(itemId) {
 function _blocoConsolidado(titulo, d) {
   const liquido = d.saldoBanco - d.saldoCredito;
   return `
-    <div style="flex:1; min-width:220px; background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:16px;">
+    <div style="flex:1; min-width:220px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
       <div style="font-size:12px; font-weight:500; color:var(--text-muted); margin-bottom:12px; letter-spacing:0.02em;">${titulo}</div>
       <div style="display:flex; justify-content:space-between; font-size:12px; padding:3px 0;"><span style="color:var(--text-muted);">Em conta</span><span>${formatBRL(d.saldoBanco)}</span></div>
       <div style="display:flex; justify-content:space-between; font-size:12px; padding:3px 0;"><span style="color:var(--text-muted);">Faturas cartão</span><span style="color:var(--text-secondary);">−${formatBRL(d.saldoCredito)}</span></div>
-      <div style="display:flex; justify-content:space-between; font-size:13px; padding:8px 0 0; margin-top:8px; border-top:1px solid rgba(15,23,42,0.06);"><span style="color:var(--text-muted);">Líquido</span><span style="font-weight:600; color:${liquido >= 0 ? '#3fb950' : '#f85149'};">${formatBRL(liquido)}</span></div>
+      <div style="display:flex; justify-content:space-between; font-size:13px; padding:8px 0 0; margin-top:8px; border-top:1px solid rgba(255,255,255,0.06);"><span style="color:var(--text-muted);">Líquido</span><span style="font-weight:600; color:${liquido >= 0 ? 'var(--success)' : 'var(--danger)'};">${formatBRL(liquido)}</span></div>
     </div>`;
 }
 
@@ -2976,7 +2985,7 @@ function renderContas() {
 
   const bancosHtml = dados.contas.map(b => {
     const ehPJ = b.pessoa === 'PJ';
-    const badge = `<span style="font-size:10px; background:rgba(15,23,42,0.06); color:var(--text-muted); padding:2px 8px; border-radius:6px; letter-spacing:0.02em;">${ehPJ ? 'PJ · MEI' : 'PF'}</span>`;
+    const badge = `<span style="font-size:10px; background:rgba(255,255,255,0.06); color:var(--text-muted); padding:2px 8px; border-radius:6px; letter-spacing:0.02em;">${ehPJ ? 'PJ · MEI' : 'PF'}</span>`;
     const chipSync = _chipStatusSync(b._sync);
     const numContas = b.accounts.filter(a => a.tipo === 'BANK').length;
     const numCartoes = b.accounts.filter(a => a.tipo === 'CREDIT').length;
@@ -2987,12 +2996,12 @@ function renderContas() {
     const liquido = b.saldoBanco - b.saldoCredito;
     const iniciais = (b.apelido || '?').trim().slice(0, 2).toUpperCase();
     const btnReconectar = (b._sync && b._sync.precisa_reconectar)
-      ? `<button onclick="reconectarConta('${b.item_id}')" style="background:transparent; border:1px solid rgba(248,81,73,0.35); color:#f85149; border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Reconectar</button>`
+      ? `<button onclick="reconectarConta('${b.item_id}')" style="background:transparent; border:1px solid rgba(248,113,113,0.35); color:var(--danger); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Reconectar</button>`
       : '';
     return `
-      <div style="background:var(--card-bg, #25262b); border:1px solid rgba(15,23,42,0.08); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:14px;">
+      <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); display:flex; flex-direction:column; gap:14px;">
         <div style="display:flex; align-items:flex-start; gap:12px;">
-          <div style="width:40px; height:40px; border-radius:10px; background:rgba(15,23,42,0.06); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:var(--text-secondary); flex-shrink:0; letter-spacing:0.02em;">${escapeHtml(iniciais)}</div>
+          <div style="width:40px; height:40px; border-radius:10px; background:rgba(255,255,255,0.06); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:var(--text-secondary); flex-shrink:0; letter-spacing:0.02em;">${escapeHtml(iniciais)}</div>
           <div style="flex:1; min-width:0;">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
               <span style="font-weight:600; font-size:15px;">${escapeHtml(b.apelido)}</span>
@@ -3002,14 +3011,14 @@ function renderContas() {
           </div>
           ${chipSync}
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:baseline; padding-top:10px; border-top:1px solid rgba(15,23,42,0.06);">
+        <div style="display:flex; justify-content:space-between; align-items:baseline; padding-top:10px; border-top:1px solid rgba(255,255,255,0.06);">
           <span style="font-size:11px; color:var(--text-muted);">Líquido</span>
-          <span style="font-size:15px; font-weight:600; color:${liquido >= 0 ? '#3fb950' : '#f85149'};">${formatBRL(liquido)}</span>
+          <span style="font-size:15px; font-weight:600; color:${liquido >= 0 ? 'var(--success)' : 'var(--danger)'};">${formatBRL(liquido)}</span>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           ${btnReconectar}
-          <button onclick="renomearConta('${b.item_id}')" style="background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.12); color:var(--text-secondary); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Renomear</button>
-          <button onclick="definirPessoaConta('${b.item_id}','${ehPJ ? 'PF' : 'PJ'}')" style="background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.12); color:var(--text-secondary); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Marcar como ${ehPJ ? 'PF' : 'PJ'}</button>
+          <button onclick="renomearConta('${b.item_id}')" style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:var(--text-secondary); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Renomear</button>
+          <button onclick="definirPessoaConta('${b.item_id}','${ehPJ ? 'PF' : 'PJ'}')" style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); color:var(--text-secondary); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Marcar como ${ehPJ ? 'PF' : 'PJ'}</button>
         </div>
       </div>`;
   }).join('');
@@ -3132,7 +3141,7 @@ function renderOrganizacaoFinanceira() {
     if (pago) totalPago += c.valor; else totalPendente += c.valor;
     const diaTxt = c.dia ? `dia ${c.dia}` : 'fatura';
     return `
-      <div onclick="toggleBoletoPago('${c.nome.replace(/'/g, "\\'")}')" style="display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:8px; cursor:pointer; background:${pago ? 'rgba(49,162,76,0.10)' : 'rgba(15,23,42,0.03)'}; margin-bottom:6px;">
+      <div onclick="toggleBoletoPago('${c.nome.replace(/'/g, "\\'")}')" style="display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:8px; cursor:pointer; background:${pago ? 'rgba(52,211,153,0.10)' : 'rgba(255,255,255,0.03)'}; margin-bottom:6px;">
         <span style="font-size:16px;">${pago ? '✅' : '⬜'}</span>
         <span style="flex:1; font-size:13px; ${pago ? 'text-decoration:line-through; color:var(--text-muted);' : ''}">${c.nome}</span>
         <span style="font-size:11px; color:var(--text-muted);">${diaTxt}</span>
@@ -3149,7 +3158,7 @@ function renderOrganizacaoFinanceira() {
     dataQuita.setMonth(dataQuita.getMonth() + restantes);
     const quitaTxt = restantes === 0 ? 'QUITADO' : dataQuita.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
     return `
-    <div style="background:var(--card-bg, #1c1c1e); border:1px solid rgba(15,23,42,0.08); border-radius:14px; padding:18px; margin-bottom:12px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); margin-bottom:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <h2 style="margin:0; font-size:16px;">${emp.nome}</h2>
         <span style="font-size:12px; color:var(--text-muted);">${quitaTxt}</span>
@@ -3158,23 +3167,23 @@ function renderOrganizacaoFinanceira() {
         <span>${pagas} de ${emp.total} parcelas · dia ${emp.dia}</span>
         <span style="color:var(--text-muted);">restam ${formatBRL(totalRestante)}</span>
       </div>
-      <div style="height:10px; background:rgba(15,23,42,0.08); border-radius:6px; overflow:hidden; margin-bottom:12px;">
-        <div style="height:100%; width:${pctEmp}%; background:#31a24c;"></div>
+      <div style="height:10px; background:rgba(255,255,255,0.08); border-radius:6px; overflow:hidden; margin-bottom:12px;">
+        <div style="height:100%; width:${pctEmp}%; background:var(--success);"></div>
       </div>
       <div style="display:flex; gap:8px;">
-        <button onclick="ajustarParcelaEmprestimo('${emp.chave}', ${emp.total}, 1)" style="flex:1; background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:8px; padding:8px; cursor:pointer; font-size:13px;">✓ Paguei uma parcela</button>
-        <button onclick="ajustarParcelaEmprestimo('${emp.chave}', ${emp.total}, -1)" style="background:rgba(15,23,42,0.05); border:1px solid rgba(15,23,42,0.1); color:var(--text-muted); border-radius:8px; padding:8px 12px; cursor:pointer; font-size:13px;">↩</button>
+        <button onclick="ajustarParcelaEmprestimo('${emp.chave}', ${emp.total}, 1)" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:8px; padding:8px; cursor:pointer; font-size:13px;">✓ Paguei uma parcela</button>
+        <button onclick="ajustarParcelaEmprestimo('${emp.chave}', ${emp.total}, -1)" style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:var(--text-muted); border-radius:8px; padding:8px 12px; cursor:pointer; font-size:13px;">↩</button>
       </div>
     </div>`;
   }).join('');
 
   painel.innerHTML = `
-    <div style="background:var(--card-bg, #1c1c1e); border:1px solid rgba(15,23,42,0.08); border-radius:14px; padding:18px; margin-bottom:20px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); margin-bottom:20px;">
       <h2 style="margin:0 0 14px; font-size:16px;">Contas fixas de ${new Date().toLocaleDateString('pt-BR', { month: 'long' })}</h2>
       ${itensHtml}
-      <div style="display:flex; justify-content:space-between; margin-top:12px; padding-top:12px; border-top:1px solid rgba(15,23,42,0.08); font-size:13px;">
-        <span style="color:#31a24c;">Pago: ${formatBRL(totalPago)}</span>
-        <span style="color:#f5a623;">Falta pagar: <b>${formatBRL(totalPendente)}</b></span>
+      <div style="display:flex; justify-content:space-between; margin-top:12px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.08); font-size:13px;">
+        <span style="color:var(--success);">Pago: ${formatBRL(totalPago)}</span>
+        <span style="color:var(--warning);">Falta pagar: <b>${formatBRL(totalPendente)}</b></span>
       </div>
     </div>
     ${emprestimosHtml}
@@ -3220,7 +3229,7 @@ function abrirRelatorioMensal() {
         <span>${LABELS_CAT[c] || c}</span>
         <span style="color:var(--text-muted);">${formatBRL(v)}</span>
       </div>
-      <div style="height:6px; background:rgba(15,23,42,0.08); border-radius:4px; overflow:hidden;">
+      <div style="height:6px; background:rgba(255,255,255,0.08); border-radius:4px; overflow:hidden;">
         <div style="height:100%; width:${(v / maxCat) * 100}%; background:var(--accent, var(--accent)); opacity:0.85;"></div>
       </div>
     </div>`).join('') : '<p style="color:var(--text-muted); font-size:13px;">Sem saídas registradas este mês.</p>';
@@ -3236,17 +3245,17 @@ function abrirRelatorioMensal() {
         </div>
         <div class="modal-body">
           <div style="display:flex; gap:10px; margin-bottom:18px;">
-            <div style="flex:1; background:rgba(49,162,76,0.10); border-radius:10px; padding:12px;">
+            <div style="flex:1; background:rgba(52,211,153,0.10); border-radius:10px; padding:12px;">
               <div style="font-size:11px; color:var(--text-muted);">Entrou</div>
-              <div style="font-size:18px; font-weight:700; color:#31a24c;">${formatBRL(atual.ent)}</div>
+              <div style="font-size:18px; font-weight:700; color:var(--success);">${formatBRL(atual.ent)}</div>
             </div>
             <div style="flex:1; background:rgba(248,29,19,0.10); border-radius:10px; padding:12px;">
               <div style="font-size:11px; color:var(--text-muted);">Saiu</div>
-              <div style="font-size:18px; font-weight:700; color:#f81d13;">${formatBRL(atual.sai)}</div>
+              <div style="font-size:18px; font-weight:700; color:var(--danger);">${formatBRL(atual.sai)}</div>
             </div>
-            <div style="flex:1; background:rgba(91,124,250,0.10); border-radius:10px; padding:12px;">
+            <div style="flex:1; background:rgba(255,255,255,0.06); border-radius:10px; padding:12px;">
               <div style="font-size:11px; color:var(--text-muted);">Saldo</div>
-              <div style="font-size:18px; font-weight:700; color:${atual.saldo >= 0 ? '#31a24c' : '#f81d13'};">${formatBRL(atual.saldo)}</div>
+              <div style="font-size:18px; font-weight:700; color:${atual.saldo >= 0 ? 'var(--success)' : 'var(--danger)'};">${formatBRL(atual.saldo)}</div>
             </div>
           </div>
           <div style="font-size:12px; color:var(--text-muted); margin-bottom:16px;">
@@ -3375,7 +3384,7 @@ function renderIR() {
   const docsHtml = IR_DOCS.map((doc, i) => {
     const ok = !!d.documentos[i];
     return `
-      <div onclick="toggleDocIR(${i})" style="display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:8px; cursor:pointer; background:${ok ? 'rgba(49,162,76,0.10)' : 'rgba(15,23,42,0.03)'}; margin-bottom:6px;">
+      <div onclick="toggleDocIR(${i})" style="display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:8px; cursor:pointer; background:${ok ? 'rgba(52,211,153,0.10)' : 'rgba(255,255,255,0.03)'}; margin-bottom:6px;">
         <span style="font-size:16px;">${ok ? '✅' : '⬜'}</span>
         <span style="flex:1; font-size:13px; ${ok ? 'text-decoration:line-through; color:var(--text-muted);' : ''}">${doc}</span>
       </div>`;
@@ -3383,19 +3392,19 @@ function renderIR() {
 
   const totalRend = d.rendimentos.reduce((s, r) => s + parseFloat(r.valor || 0), 0);
   const rendHtml = d.rendimentos.length ? d.rendimentos.map((r, i) => `
-    <div style="display:flex; align-items:center; gap:8px; padding:8px 12px; background:rgba(15,23,42,0.03); border-radius:8px; margin-bottom:6px;">
+    <div style="display:flex; align-items:center; gap:8px; padding:8px 12px; background:rgba(255,255,255,0.03); border-radius:8px; margin-bottom:6px;">
       <span style="flex:1; font-size:13px;">${r.fonte}</span>
       <span style="font-size:13px; font-weight:600;">${formatBRL(r.valor)}</span>
-      <span onclick="removeRendimentoIR(${i})" style="cursor:pointer; color:#f81d13; font-size:14px;">✕</span>
+      <span onclick="removeRendimentoIR(${i})" style="cursor:pointer; color:var(--danger); font-size:14px;">✕</span>
     </div>`).join('') : '<p style="color:var(--text-muted); font-size:13px;">Nenhum rendimento registrado.</p>';
 
   const totalDed = d.deducoes.reduce((s, r) => s + parseFloat(r.valor || 0), 0);
   const dedHtml = d.deducoes.length ? d.deducoes.map((r, i) => `
-    <div style="display:flex; align-items:center; gap:8px; padding:8px 12px; background:rgba(15,23,42,0.03); border-radius:8px; margin-bottom:6px;">
-      <span style="font-size:11px; background:rgba(91,124,250,0.2); color:#5b7cfa; padding:2px 8px; border-radius:6px;">${r.tipo}</span>
+    <div style="display:flex; align-items:center; gap:8px; padding:8px 12px; background:rgba(255,255,255,0.03); border-radius:8px; margin-bottom:6px;">
+      <span style="font-size:11px; background:rgba(255,255,255,0.06); color:var(--text-secondary); padding:2px 8px; border-radius:6px;">${r.tipo}</span>
       <span style="flex:1; font-size:13px;">${r.desc || ''}</span>
       <span style="font-size:13px; font-weight:600;">${formatBRL(r.valor)}</span>
-      <span onclick="removeDeducaoIR(${i})" style="cursor:pointer; color:#f81d13; font-size:14px;">✕</span>
+      <span onclick="removeDeducaoIR(${i})" style="cursor:pointer; color:var(--danger); font-size:14px;">✕</span>
     </div>`).join('') : '<p style="color:var(--text-muted); font-size:13px;">Nenhuma despesa dedutível registrada.</p>';
 
   painel.innerHTML = `
@@ -3403,34 +3412,34 @@ function renderIR() {
       ⚠️ <b>Isto é um organizador, não um cálculo de imposto.</b> Serve pra você juntar tudo e chegar no contador/Receita com a papelada pronta. Não substitui orientação de um contador.
     </div>
 
-    <div style="background:var(--card-bg, #1c1c1e); border:1px solid rgba(15,23,42,0.08); border-radius:14px; padding:18px; margin-bottom:18px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); margin-bottom:18px;">
       <h2 style="margin:0 0 12px; font-size:16px;">Documentos a juntar <span style="font-size:12px; color:var(--text-muted);">(${docsFeitos}/${IR_DOCS.length})</span></h2>
       ${docsHtml}
     </div>
 
-    <div style="background:var(--card-bg, #1c1c1e); border:1px solid rgba(15,23,42,0.08); border-radius:14px; padding:18px; margin-bottom:18px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); margin-bottom:18px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <h2 style="margin:0; font-size:16px;">Rendimentos do ano</h2>
-        <button onclick="addRendimentoIR()" style="background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer;">+ Adicionar</button>
+        <button onclick="addRendimentoIR()" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer;">+ Adicionar</button>
       </div>
       ${rendHtml}
       <div style="text-align:right; margin-top:10px; font-size:13px;">Total: <b>${formatBRL(totalRend)}</b></div>
     </div>
 
-    <div style="background:var(--card-bg, #1c1c1e); border:1px solid rgba(15,23,42,0.08); border-radius:14px; padding:18px; margin-bottom:18px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); margin-bottom:18px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
         <h2 style="margin:0; font-size:16px;">Despesas dedutíveis</h2>
-        <button onclick="addDeducaoIR()" style="background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer;">+ Adicionar</button>
+        <button onclick="addDeducaoIR()" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer;">+ Adicionar</button>
       </div>
       <p style="font-size:11px; color:var(--text-muted); margin:0 0 12px;">Saúde, educação, previdência (PGBL) e dependentes podem reduzir o imposto. Guarde os recibos.</p>
       ${dedHtml}
       <div style="text-align:right; margin-top:10px; font-size:13px;">Total dedutível: <b>${formatBRL(totalDed)}</b></div>
     </div>
 
-    <div style="background:var(--card-bg, #1c1c1e); border:1px solid rgba(15,23,42,0.08); border-radius:14px; padding:18px;">
+    <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad);">
       <h2 style="margin:0 0 12px; font-size:16px;">Anotações</h2>
-      <textarea id="ir-notas" placeholder="Pendências, dúvidas pro contador, prazos..." style="width:100%; min-height:90px; background:rgba(15,23,42,0.03); border:1px solid rgba(15,23,42,0.1); border-radius:8px; padding:10px; color:var(--text); font-size:13px; resize:vertical;">${(d.notas || '').replace(/</g, '&lt;')}</textarea>
-      <button onclick="salvarNotasIR()" style="margin-top:8px; background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:8px; padding:6px 14px; font-size:13px; cursor:pointer;">Salvar anotações</button>
+      <textarea id="ir-notas" placeholder="Pendências, dúvidas pro contador, prazos..." style="width:100%; min-height:90px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:10px; color:var(--text); font-size:13px; resize:vertical;">${(d.notas || '').replace(/</g, '&lt;')}</textarea>
+      <button onclick="salvarNotasIR()" style="margin-top:8px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:8px; padding:6px 14px; font-size:13px; cursor:pointer;">Salvar anotações</button>
     </div>
   `;
 }
@@ -3576,6 +3585,7 @@ function aplicarSaldosReais() {
     labelFin.textContent = 'Em conta (PF)' + extra;
   }
   atualizarResumoBancosPinned();
+  avisarPaineis();
 }
 
 let _ultimoRefreshSaldos = 0;
@@ -3638,8 +3648,8 @@ function nomeBancoItem(it) {
 
 function badgePessoaHtml(pessoa) {
   const ehPJ = pessoa === 'PJ';
-  const bg = ehPJ ? 'rgba(96,165,250,0.14)' : 'rgba(49,162,76,0.14)';
-  const fg = ehPJ ? '#93c5fd' : '#3fb950';
+  const bg = ehPJ ? 'rgba(96,165,250,0.14)' : 'rgba(52,211,153,0.14)';
+  const fg = ehPJ ? 'var(--info)' : 'var(--success)';
   return `<span style="font-size:10px; font-weight:650; letter-spacing:0.04em; background:${bg}; color:${fg}; padding:2px 7px; border-radius:6px;">${ehPJ ? 'PJ' : 'PF'}</span>`;
 }
 
@@ -3671,13 +3681,13 @@ function renderBancos() {
   const configurado = !!_ofStatus.configurado || temItens || temSaldos;
 
   const btnConectar = `
-    <button type="button" onclick="conectarBanco()" style="background:rgba(49,162,76,0.18); border:1px solid rgba(49,162,76,0.45); color:#3fb950; border-radius:10px; padding:10px 16px; font-size:14px; font-weight:600; cursor:pointer;">
+    <button type="button" onclick="conectarBanco()" style="background:rgba(52,211,153,0.18); border:1px solid rgba(52,211,153,0.45); color:var(--success); border-radius:10px; padding:10px 16px; font-size:14px; font-weight:600; cursor:pointer;">
       + Conectar banco
     </button>`;
 
   if (!configurado) {
     painel.innerHTML = `
-      <div style="background:var(--card-bg, #1c1c1e); border:1px solid rgba(15,23,42,0.08); border-radius:14px; padding:18px; margin-bottom:20px;">
+      <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--card-pad); margin-bottom:20px;">
         <h2 style="margin:0 0 8px; font-size:16px;">Bancos</h2>
         <p style="font-size:13px; color:var(--text-muted); line-height:1.5; margin:0 0 14px;">
           Conecte Inter, Nubank… pra sincronizar saldo e extrato.
@@ -3734,12 +3744,12 @@ function renderBancos() {
           const valor = Number(c.saldo) || 0;
           return `<div style="display:flex; justify-content:space-between; gap:8px; font-size:12px; padding:3px 0; color:var(--text-secondary);">
             <span>${ehCartao ? '💳' : '🏦'} ${escapeHtml(labelContaCurta(c))}</span>
-            <span style="color:${ehCartao ? '#f5a623' : 'var(--text-primary)'}; font-variant-numeric:tabular-nums;">${ehCartao ? '−' : ''}${formatBRL(Math.abs(valor))}</span>
+            <span style="color:${ehCartao ? 'var(--warning)' : 'var(--text-primary)'}; font-variant-numeric:tabular-nums;">${ehCartao ? '−' : ''}${formatBRL(Math.abs(valor))}</span>
           </div>`;
         }).join('')
       : `<div style="font-size:11px; color:var(--text-muted);">Sem contas sincronizadas</div>`;
     return `
-      <div style="padding:12px; background:rgba(15,23,42,0.04); border:1px solid rgba(255,255,255,0.06); border-radius:12px; margin-bottom:8px;">
+      <div style="padding:12px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.06); border-radius:12px; margin-bottom:8px;">
         <div style="display:flex; align-items:flex-start; gap:10px;">
           <span style="font-size:16px; line-height:1.2;">🏦</span>
           <div style="flex:1; min-width:0;">
@@ -3781,41 +3791,41 @@ function renderBancos() {
     }
     const temDoisInter = items.filter(it => /inter/i.test(nomeBancoItem(it) + ' ' + (it.connector_nome || ''))).length >= 2;
     const avisoMistura = (!pjBanco && temDoisInter)
-      ? `<div style="background:rgba(96,165,250,0.08); border:1px solid rgba(96,165,250,0.25); border-radius:8px; padding:8px 10px; margin-bottom:10px; font-size:11px; color:#93c5fd;">Duas Inter conectadas. Na que tem ~R$ 0,85 (empresas), toque ⋯ → <b>Marcar como PJ</b>.</div>`
+      ? `<div style="background:rgba(96,165,250,0.08); border:1px solid rgba(96,165,250,0.25); border-radius:8px; padding:8px 10px; margin-bottom:10px; font-size:11px; color:var(--info);">Duas Inter conectadas. Na que tem ~R$ 0,85 (empresas), toque ⋯ → <b>Marcar como PJ</b>.</div>`
       : '';
 
     saldoHtml += `
       ${avisoStale}
       ${avisoMistura}
-      <div style="background:rgba(15,23,42,0.03); border-radius:10px; padding:14px; margin-bottom:12px;">
+      <div style="background:rgba(255,255,255,0.03); border-radius:10px; padding:14px; margin-bottom:12px;">
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
           <div style="flex:1; min-width:90px; text-align:center;">
             <div style="font-size:11px; color:var(--text-muted);">PF (pessoal)</div>
-            <div style="font-size:18px; font-weight:700; color:#31a24c;">${formatBRL(pfBanco)}</div>
+            <div style="font-size:18px; font-weight:700; color:var(--success);">${formatBRL(pfBanco)}</div>
           </div>
           <div style="flex:1; min-width:90px; text-align:center;">
             <div style="font-size:11px; color:var(--text-muted);">PJ (empresa)</div>
-            <div style="font-size:18px; font-weight:700; color:#60a5fa;">${formatBRL(pjBanco)}</div>
+            <div style="font-size:18px; font-weight:700; color:var(--info);">${formatBRL(pjBanco)}</div>
           </div>
           <div style="flex:1; min-width:90px; text-align:center;">
             <div style="font-size:11px; color:var(--text-muted);">Faturas</div>
-            <div style="font-size:18px; font-weight:700; color:#f5a623;">${formatBRL(_ofSaldos.totalCredito)}</div>
+            <div style="font-size:18px; font-weight:700; color:var(--warning);">${formatBRL(_ofSaldos.totalCredito)}</div>
           </div>
         </div>
       </div>`;
   }
 
   const erroStatus = _ofStatus._statusErro
-    ? `<p style="font-size:11px; color:#f85149; margin:0 0 10px;">Falha ao ler status (${escapeHtml(String(_ofStatus._statusErro))}). Tente Conectar mesmo assim.</p>`
+    ? `<p style="font-size:11px; color:var(--danger); margin:0 0 10px;">Falha ao ler status (${escapeHtml(String(_ofStatus._statusErro))}). Tente Conectar mesmo assim.</p>`
     : '';
 
   painel.innerHTML = `
     <div style="background:transparent; border:none; border-radius:0; padding:8px 4px 4px; margin-bottom:0;">
       <div style="display:flex; justify-content:flex-end; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          ${items.length ? `<button type="button" id="btn-atualizar-saldos" onclick="atualizarSaldosAgora()" style="background:rgba(49,162,76,0.12); border:1px solid rgba(49,162,76,0.3); color:#3fb950; border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Atualizar saldos</button>
-          <button type="button" onclick="sincronizarBancos()" style="background:rgba(15,23,42,0.06); border:1px solid rgba(15,23,42,0.12); color:var(--text-primary); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Sincronizar</button>
-          <button type="button" onclick="conectarBanco()" style="background:rgba(49,162,76,0.12); border:1px solid rgba(49,162,76,0.3); color:#3fb950; border-radius:8px; padding:6px 12px; font-size:12px; font-weight:600; cursor:pointer;">+ Conectar</button>` : ''}
+          ${items.length ? `<button type="button" id="btn-atualizar-saldos" onclick="atualizarSaldosAgora()" style="background:rgba(52,211,153,0.12); border:1px solid rgba(52,211,153,0.3); color:var(--success); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Atualizar saldos</button>
+          <button type="button" onclick="sincronizarBancos()" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer;">Sincronizar</button>
+          <button type="button" onclick="conectarBanco()" style="background:rgba(52,211,153,0.12); border:1px solid rgba(52,211,153,0.3); color:var(--success); border-radius:8px; padding:6px 12px; font-size:12px; font-weight:600; cursor:pointer;">+ Conectar</button>` : ''}
         </div>
       </div>
       ${erroStatus}
@@ -3873,7 +3883,7 @@ async function sincronizarBancos(itemId) {
     if (!res.ok) { toast(data.erro || 'Erro ao sincronizar', 'error'); return; }
     const precisa = (data.refreshes || []).filter(r => r.precisaUsuario);
     if (precisa.length) {
-      toast('Algum banco pediu login/MFA — atualiza a conexão no meu.pluggy.ai', 'info');
+      toast('Algum banco pediu login/MFA. Atualiza a conexão no meu.pluggy.ai', 'info');
     }
     const saldosOk = data.saldos && data.saldos.ok;
     const matched = data.reconcile && data.reconcile.matched;
@@ -3902,7 +3912,7 @@ async function atualizarSaldosAgora() {
   if (btn) { btn.disabled = false; btn.textContent = 'Atualizar saldos'; }
   if (!data) { toast('Não deu pra atualizar agora', 'error'); return; }
   if (data.updates && data.updates.some(u => u.precisaUsuario)) {
-    toast('Banco pediu login/MFA — atualiza no meu.pluggy.ai', 'info');
+    toast('Banco pediu login/MFA. Atualiza no meu.pluggy.ai', 'info');
   } else {
     const v = data.emConta != null ? data.emConta : data.totalBanco;
     toast(`Saldos atualizados · ${formatBRL(v)} em conta (PF)`, 'success');
@@ -3960,7 +3970,7 @@ function mostrarSetupPluggy() {
           <button class="modal-close" onclick="fecharSetupPluggy()">✕</button>
         </div>
         <div class="modal-body" style="font-size:13px; line-height:1.6;">
-          <p style="background:rgba(248,81,73,0.1); border:1px solid rgba(248,81,73,0.3); border-radius:8px; padding:10px; color:#f85149;">
+          <p style="background:rgba(248,113,113,0.1); border:1px solid rgba(248,113,113,0.3); border-radius:8px; padding:10px; color:var(--danger);">
             A faixa vermelha “Aplicação demo” e a lista só com <b>MeuPluggy</b> significam que o Client ID atual é de <b>Desenvolvimento/Demo</b>. Bancos reais (Inter, Nubank…) só saem com app de <b>Produção</b>.
           </p>
           <ol style="padding-left:18px; margin:14px 0;">
@@ -3968,7 +3978,7 @@ function mostrarSetupPluggy() {
             <li>Em <b>Aplicações</b>, clique em <b>“Ir para a produção”</b> (ou crie uma app de Produção)</li>
             <li>Copie o novo <b>Client ID</b> e <b>Client Secret</b></li>
             <li>No Railway → Variables, atualize:<br>
-              <code style="display:block; background:rgba(15,23,42,0.05); padding:8px; border-radius:6px; margin-top:6px;">PLUGGY_CLIENT_ID=…<br>PLUGGY_CLIENT_SECRET=…</code>
+              <code style="display:block; background:rgba(255,255,255,0.05); padding:8px; border-radius:6px; margin-top:6px;">PLUGGY_CLIENT_ID=…<br>PLUGGY_CLIENT_SECRET=…</code>
             </li>
             <li>Espere o redeploy e volte aqui em <b>+ Conectar</b></li>
             <li>Opcional: em Customização, habilite os conectores (Inter, Nubank…)</li>
@@ -4199,6 +4209,7 @@ async function carregarTarefas() {
     if (!res.ok) throw new Error('tasks HTTP ' + res.status);
     const data = await res.json();
     allTasks = Array.isArray(data) ? data : [];
+    fonteRespondeu('tarefas', true);
     renderTarefas();        // Hoje primeiro
     renderTarefasAmanha();
     renderTarefasOntem();
@@ -4212,6 +4223,7 @@ async function carregarTarefas() {
     carregarRankingDia();
   } catch (err) {
     console.error('Erro tarefas:', err);
+    fonteRespondeu('tarefas', false);
   }
 }
 
@@ -4509,6 +4521,7 @@ async function carregarTransacoes() {
     if (!res.ok) throw new Error('financeiro HTTP ' + res.status);
     const data = await res.json();
     allTransactions = Array.isArray(data.transacoes) ? data.transacoes : [];
+    fonteRespondeu('dinheiro', true);
 
     const entEl = document.getElementById('total-entradas');
     const saiEl = document.getElementById('total-saidas');
@@ -4538,6 +4551,7 @@ async function carregarTransacoes() {
     aplicarSaldosReais();
   } catch (err) {
     console.error('Erro transações:', err);
+    fonteRespondeu('dinheiro', false);
   }
 }
 
@@ -4612,7 +4626,7 @@ async function renderFinDonut() {
     }
 
     // Paleta + labels do catálogo
-    const palette = ['#ff5c68', '#6ab7ff', '#ffb547', '#26e0c8', '#3fe8d3', '#c084fc', '#ec4899', '#94a3b8', '#14b8a6'];
+    const palette = ['#34d399', '#60a5fa', '#fbbf24', '#a78bfa', '#f472b6', '#22d3ee', '#fb923c', '#a1a1aa', '#71717a'];
     const catLabels = _catLista.length ? Object.fromEntries(_catLista.map(c => [c.id || c.chave, c.label])) : {};
 
     // Normaliza chaves quebradas / sinônimos antes de agregar
@@ -4707,11 +4721,11 @@ async function renderFinDonut() {
       },
       options: {
         responsive: false,
-        cutout: '68%',
+        cutout: '78%',
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor: '#111114',
+            backgroundColor: '#18181B',
             titleColor: '#fff',
             bodyColor: '#fff',
             borderColor: 'rgba(255,255,255,0.08)',
@@ -4812,7 +4826,7 @@ async function abrirRevisaoCategoria(catEncoded) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.erro || 'Erro');
     if (sub) {
-      sub.textContent = `${data.qtd || 0} lançamentos · ${formatBRL(data.total || 0)} neste mês — categorize uma vez e o app aprende pro futuro.`;
+      sub.textContent = `${data.qtd || 0} lançamentos · ${formatBRL(data.total || 0)} neste mês. Categorize uma vez e o app aprende pro futuro.`;
     }
     const grupos = data.grupos || [];
     if (!grupos.length) {
@@ -5096,7 +5110,7 @@ async function carregarExtrato() {
       const [y, m, d] = ymd.split('-');
       return `${d}/${m}/${y}`;
     };
-    periodoEl.textContent = `${fmt(range.from)} — ${fmt(range.to)}`;
+    periodoEl.textContent = `${fmt(range.from)} a ${fmt(range.to)}`;
   }
 
   lista.innerHTML = '<div class="extrato-loading">Carregando extrato…</div>';
@@ -5247,12 +5261,12 @@ function renderTransacoes() {
     const entradasSel = filtered.filter(t => t.tipo === 'entrada').reduce((s, t) => s + parseFloat(t.valor), 0);
     const saidasSel = filtered.filter(t => t.tipo === 'saida').reduce((s, t) => s + parseFloat(t.valor), 0);
     const cabecalho = `
-      <li style="background:rgba(15,23,42,0.03); border-radius:8px; padding:8px 12px; margin-bottom:6px; display:flex; justify-content:space-between; font-size:12px;">
+      <li style="background:rgba(255,255,255,0.03); border-radius:8px; padding:8px 12px; margin-bottom:6px; display:flex; justify-content:space-between; font-size:12px;">
         <span style="color:var(--text-muted);">${filtered.length} transação(ões) filtradas</span>
         <span>
-          <span style="color:#3fb950;">+${formatBRL(entradasSel)}</span>
+          <span style="color:var(--success);">+${formatBRL(entradasSel)}</span>
           <span style="color:var(--text-muted); margin:0 6px;">·</span>
-          <span style="color:#f85149;">−${formatBRL(saidasSel)}</span>
+          <span style="color:var(--danger);">−${formatBRL(saidasSel)}</span>
           <span style="color:var(--text-muted); margin:0 6px;">·</span>
           <span style="font-weight:600;">${formatBRL(entradasSel - saidasSel)}</span>
         </span>
@@ -5471,12 +5485,15 @@ async function carregarStats() {
     renderStats(data);
   } catch (err) {
     console.error('Erro stats:', err);
+    fonteRespondeu('historico', false);
   }
 }
 
 function renderStats(data) {
   const r = data.resumo || {};
   _chartHistoricoFull = data.historico || [];
+  fonteRespondeu('historico', true);
+  avisarPaineis();
   if (typeof _atualizarDeltasKPI === 'function') {
     const hoje = hojeLocal();
     const tarefasHoje = (allTasks || []).filter(t => t.data_reset && String(t.data_reset).split('T')[0] === hoje);
@@ -5488,6 +5505,7 @@ function renderStats(data) {
   const elMelhorTaxa = document.getElementById('stats-melhor-taxa');
   if (elConc) elConc.textContent = r.totalConcluidas || 0;
   if (elTaxa) elTaxa.textContent = r.taxaMedia || 0;
+  _numerosDoGrafico();
   if (elMedia) elMedia.textContent = r.mediaPorDia || 0;
   if (elMelhorTaxa) elMelhorTaxa.textContent = `${Math.round(r.melhorDia?.taxa || 0)}%`;
 
@@ -5516,6 +5534,8 @@ async function carregarRankingDia() {
     const jogadores = data.jogadores || [];
     const eu = jogadores.find((j) => j.eu) || null;
     _rankingDiaEu = eu;
+    fonteRespondeu('ranking', true);
+    avisarPaineis({ ranking: data });
     if (typeof atualizarTopbarJornada === 'function') {
       atualizarTopbarJornada(eu ? eu.concluidas : 0, eu ? eu.total : 0, { ranking: true });
     }
@@ -5547,10 +5567,11 @@ async function carregarRankingDia() {
       else if (l.empate) liderEl.textContent = 'Empate na liderança';
       else if (l.diffPct > 0 && l.nome) {
         const diffTxt = l.diffPct === 1 ? '1 ponto na frente' : `${l.diffPct} pontos na frente`;
-        liderEl.textContent = euLider ? `Você está ${diffTxt}` : `${l.nome} — ${diffTxt}`;
+        liderEl.textContent = euLider ? `Você está ${diffTxt}` : `${l.nome} está ${diffTxt}`;
       } else liderEl.textContent = '';
     }
   } catch (err) {
+    fonteRespondeu('ranking', false);
     if (listEl) listEl.innerHTML = '<div class="ranking-empty">Erro ao carregar ranking</div>';
     if (liderEl) liderEl.textContent = '';
   }
@@ -5598,7 +5619,7 @@ async function carregarRankingHistorico() {
       }
       const hojePts = _rankingDiaEu ? (_rankingDiaEu.pct || 0) : null;
       const hojeTxt = hojePts != null ? `Hoje: ${hojePts} pts · ` : '';
-      resumoEl.textContent = `${hojeTxt}${deFmt} — ${ateFmt} · ${p.dias || 0} dia(s) no período${extra}`;
+      resumoEl.textContent = `${hojeTxt}${deFmt} a ${ateFmt} · ${p.dias || 0} dia(s) no período${extra}`;
     }
   } catch (err) {
     listEl.innerHTML = `<div class="ranking-empty">${escapeHtml(err.message || 'Erro ao carregar')}</div>`;
@@ -5648,8 +5669,8 @@ function renderRankingHistoricoChart(data) {
         backgroundColor: cores,
         borderColor: cores,
         borderWidth: 1,
-        borderRadius: 8,
-        maxBarThickness: 56
+        borderRadius: 6,
+        maxBarThickness: 36
       }]
     },
     options: {
@@ -5658,11 +5679,11 @@ function renderRankingHistoricoChart(data) {
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: 'rgba(18,18,20,0.96)',
+          backgroundColor: '#18181B',
           borderColor: 'rgba(255,255,255,0.08)',
           borderWidth: 1,
-          titleFont: { family: 'Plus Jakarta Sans', size: 13, weight: '600' },
-          bodyFont: { family: 'Plus Jakarta Sans', size: 12 },
+          titleFont: { family: 'Geist', size: 13, weight: '600' },
+          bodyFont: { family: 'Geist', size: 12 },
           callbacks: {
             label(ctx) {
               const j = (_histOfensivaChart.$jogadores || [])[ctx.dataIndex];
@@ -5679,21 +5700,22 @@ function renderRankingHistoricoChart(data) {
       scales: {
         x: {
           grid: { display: false },
-          ticks: { color: '#a3a3a3', font: { family: 'Plus Jakarta Sans', size: 12 } }
+          ticks: { color: '#A1A1AA', font: { family: 'Geist', size: 12 } }
         },
         y: {
           beginAtZero: true,
-          grid: { color: 'rgba(255,255,255,0.06)' },
+          grid: { display: false },
+          border: { display: false },
           ticks: {
-            color: '#737373',
-            font: { family: 'Plus Jakarta Sans', size: 11 },
+            color: '#71717A',
+            font: { family: 'Geist', size: 11 },
             callback: (v) => `${v} pts`
           },
           title: {
             display: true,
             text: 'Pontos (% do dia somados)',
-            color: '#737373',
-            font: { family: 'Plus Jakarta Sans', size: 11, weight: '500' }
+            color: '#71717A',
+            font: { family: 'Geist', size: 11, weight: '500' }
           }
         }
       }
@@ -5708,7 +5730,7 @@ function renderRankingHistoricoList(data) {
 
   const jogadores = data.jogadores || [];
   if (!jogadores.length) {
-    listEl.innerHTML = '<div class="ranking-empty">Ninguém pontuou neste período — conclua tarefas para entrar na ofensiva.</div>';
+    listEl.innerHTML = '<div class="ranking-empty">Ninguém pontuou neste período. Conclua tarefas para entrar na ofensiva.</div>';
     return;
   }
 
@@ -5739,7 +5761,7 @@ function filterHistoricoPorPeriodo(historico, periodo) {
   });
 }
 
-const CHART_ACCENT = '#2DD4BF';
+const CHART_ACCENT = '#34D399';
 
 function chartIsPointActive(ctx) {
   const active = ctx.chart.getActiveElements?.() || [];
@@ -5759,7 +5781,7 @@ const chartCrosshairPlugin = {
     ctx.moveTo(x, top);
     ctx.lineTo(x, bottom);
     ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(45, 212, 191, 0.4)';
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.4)';
     ctx.setLineDash([4, 4]);
     ctx.stroke();
     ctx.restore();
@@ -5775,8 +5797,8 @@ const chartHoverGlowPlugin = {
     const ctx = chart.ctx;
     ctx.save();
     const g = ctx.createRadialGradient(x, y, 0, x, y, 18);
-    g.addColorStop(0, 'rgba(45, 212, 191, 0.35)');
-    g.addColorStop(1, 'rgba(45, 212, 191, 0)');
+    g.addColorStop(0, 'rgba(52, 211, 153, 0.35)');
+    g.addColorStop(1, 'rgba(52, 211, 153, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(x, y, 18, 0, Math.PI * 2);
@@ -5785,10 +5807,43 @@ const chartHoverGlowPlugin = {
   }
 };
 
+// Linha que ganha luz conforme chega em hoje, com um ponto aceso no fim
+function chartLinhaGradiente(c) {
+  const area = c.chart.chartArea;
+  if (!area) return CHART_ACCENT;
+  const g = c.chart.ctx.createLinearGradient(area.left, 0, area.right, 0);
+  g.addColorStop(0, 'rgba(52, 211, 153, 0.25)');
+  g.addColorStop(1, '#6EE7B7');
+  return g;
+}
+
+const chartBrilhoPlugin = {
+  id: 'chartBrilho',
+  beforeDatasetDraw(chart) {
+    chart.ctx.save();
+    chart.ctx.shadowColor = 'rgba(52, 211, 153, 0.45)';
+    chart.ctx.shadowBlur = 16;
+  },
+  afterDatasetDraw(chart, { meta }) {
+    chart.ctx.restore();
+    const p = meta.data[meta.data.length - 1];
+    if (!p) return;
+    const ctx = chart.ctx;
+    ctx.save();
+    ctx.shadowColor = '#34D399';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = '#D1FAE5';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+};
+
 function buildChartGradient(ctx) {
   const gradient = ctx.createLinearGradient(0, 0, 0, 280);
-  gradient.addColorStop(0, 'rgba(45, 212, 191, 0.22)');
-  gradient.addColorStop(1, 'rgba(45, 212, 191, 0)');
+  gradient.addColorStop(0, 'rgba(52, 211, 153, 0.14)');
+  gradient.addColorStop(1, 'rgba(52, 211, 153, 0)');
   return gradient;
 }
 
@@ -5796,7 +5851,7 @@ function getChartOptions(historico) {
   return {
     responsive: true,
     maintainAspectRatio: false,
-    layout: { padding: { top: 8, right: 4, bottom: 0, left: 4 } },
+    layout: { padding: { top: 12, right: 8, bottom: 0, left: 4 } },
     animation: {
       duration: 650,
       easing: 'easeOutQuart'
@@ -5833,12 +5888,12 @@ function getChartOptions(historico) {
     plugins: {
       legend: { display: false },
       tooltip: {
-        backgroundColor: '#1C1C1C',
-        borderColor: 'rgba(45, 212, 191, 0.35)',
+        backgroundColor: '#18181B',
+        borderColor: 'rgba(255,255,255,0.1)',
         borderWidth: 1,
-        titleColor: '#A1A1A1',
+        titleColor: '#A1A1AA',
         titleFont: { size: 12, weight: '600' },
-        bodyColor: '#FFFFFF',
+        bodyColor: '#F4F4F5',
         bodyFont: { size: 13, weight: '600' },
         padding: 12,
         displayColors: false,
@@ -5859,17 +5914,14 @@ function getChartOptions(historico) {
         beginAtZero: true,
         ticks: { display: false },
         grid: {
-          color: 'rgba(255, 255, 255, 0.06)',
-          drawBorder: false,
-          lineWidth: 1,
-          drawTicks: false
+          display: false
         },
         border: { display: false }
       },
       x: {
         ticks: {
-          color: '#737373',
-          font: { size: 11, weight: '400', family: "'Plus Jakarta Sans', sans-serif" },
+          color: '#71717A',
+          font: { size: 11, weight: '400', family: "'Geist', sans-serif" },
           maxRotation: 0,
           padding: 6,
           autoSkip: true,
@@ -5910,9 +5962,9 @@ function renderChartBars(historicoFull) {
       datasets: [{
         label: 'Concluídas',
         data: concluidas,
-        borderColor: CHART_ACCENT,
+        borderColor: chartLinhaGradiente,
         backgroundColor: buildChartGradient(ctx),
-        borderWidth: 2.5,
+        borderWidth: 2,
         fill: true,
         tension: 0.35,
         pointRadius: (c) => (chartIsPointActive(c) ? 7 : 0),
@@ -5925,7 +5977,7 @@ function renderChartBars(historicoFull) {
       }]
     },
     options: getChartOptions(historico),
-    plugins: [chartCrosshairPlugin, chartHoverGlowPlugin]
+    plugins: [chartBrilhoPlugin, chartCrosshairPlugin, chartHoverGlowPlugin]
   });
   performanceChart.$historico = historico;
 }
@@ -6358,6 +6410,9 @@ function recarregarDadosUsuario() {
       ws.send(JSON.stringify({ tipo: 'auth', sessionId: wsSessionId, dados: { userId: uid } }));
     }
   }
+  Object.keys(painelDados.veio).forEach((k) => { if (!painelDados.veio[k]) delete painelDados.veio[k]; });
+  painelDados.desde = performance.now();
+  avisarPaineis();
   carregarTarefas();
   carregarBancos().then(() => carregarTransacoes());
   carregarAlarmes();
@@ -6408,11 +6463,12 @@ function initKirvanoRangePicker(inputEl, { defaultDates, onApply, onClear }) {
   if (!inputEl || typeof flatpickr !== 'function') return null;
   const pt = flatpickr.l10ns.pt || {};
   let pendingDates = [];
+  const cabemDois = matchMedia('(min-width: 720px)'); // no celular os dois meses lado a lado saíam da tela
 
   const fp = flatpickr(inputEl, {
     locale: { ...pt, rangeSeparator: ' - ' },
     mode: 'range',
-    showMonths: 2,
+    showMonths: cabemDois.matches ? 2 : 1,
     dateFormat: 'Y-m-d',
     defaultDate: defaultDates,
     altInput: true,
@@ -6462,6 +6518,7 @@ function initKirvanoRangePicker(inputEl, { defaultDates, onApply, onClear }) {
       }
     }
   });
+  cabemDois.addEventListener('change', (e) => fp.set('showMonths', e.matches ? 2 : 1));
 
   return fp;
 }
@@ -6505,6 +6562,16 @@ function getChartPeriodo() {
   return chartPeriodo;
 }
 
+// o numero ao lado do filtro acompanha o periodo escolhido
+function _numerosDoGrafico() {
+  const elConc = document.getElementById('stats-concluidas'), elTaxa = document.getElementById('stats-taxa');
+  if (!_chartHistoricoFull.length || !elConc || !elTaxa) return;
+  let feitas = 0, total = 0;
+  filterHistoricoPorPeriodo(_chartHistoricoFull, getChartPeriodo()).forEach((h) => { feitas += Number(h.concluidas) || 0; total += Number(h.total) || 0; });
+  elConc.textContent = feitas;
+  elTaxa.textContent = total ? Math.round((feitas / total) * 100) : 0;
+}
+
 function atualizarChartPorPeriodo() {
   const wrap = document.querySelector('#dashboard .chart-container');
   if (wrap) {
@@ -6515,7 +6582,9 @@ function atualizarChartPorPeriodo() {
   }
   if (_chartHistoricoFull.length) {
     renderChartBars(filterHistoricoPorPeriodo(_chartHistoricoFull, getChartPeriodo()));
+    _numerosDoGrafico();
   }
+  avisarPaineis();
 }
 
 function setChartPreset(dias) {
@@ -6582,11 +6651,12 @@ function initDashToolbar() {
     eye.addEventListener('click', () => {
       dashValoresVisiveis = !dashValoresVisiveis;
       document.getElementById('dashboard')?.classList.toggle('dash-valores-ocultos', !dashValoresVisiveis);
+      avisarPaineis();
       eye.classList.toggle('is-active', !dashValoresVisiveis);
       eye.title = dashValoresVisiveis ? 'Ocultar valores' : 'Mostrar valores';
       eye.innerHTML = dashValoresVisiveis
-        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>'
-        : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-6.94M9.9 4.24A10.94 10.94 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.49"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>'
+        : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-6.94M9.9 4.24A10.94 10.94 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.49"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
     });
   }
 }
@@ -6678,7 +6748,7 @@ function atualizarDashboard() {
 
   // Saldo real das contas conectadas tem prioridade sobre o fluxo de transações
   if (typeof aplicarSaldosReais === 'function') aplicarSaldosReais();
-
+  avisarPaineis();
 }
 
 function atualizarTopbarJornada(concluidas, total, opts) {
@@ -6776,7 +6846,7 @@ function _atualizarDeltasKPI(tarefasConcluidas, tarefasTotal) {
     if (ent60 > 0) {
       const delta = ((ent30 - ent60) / ent60) * 100;
       const sinal = delta >= 0 ? '+' : '';
-      setDelta('dash-saldo-delta', `${sinal}${delta.toFixed(1)}%`, delta >= 0 ? 'pos' : 'neg');
+      setDelta('dash-saldo-delta', `${sinal}${delta.toFixed(1).replace('.', ',')}%`, delta >= 0 ? 'pos' : 'neg');
     } else if (ent30 > 0) {
       setDelta('dash-saldo-delta', 'novo', 'pos');
     } else {
@@ -6814,16 +6884,23 @@ function encontrarProximoAlarme() {
 // =====================
 // ==================== Dashboard: 4 cards mini (Kirvano-style) ====================
 async function carregarDashboardExtras() {
+  const novos = {};
+  const pega = (fonte, url) => fetch(url).then(r => r.ok ? r.json() : null).catch(() => null).then((d) => {
+    fonteRespondeu(fonte, !!d);
+    if (d) novos[fonte] = d;      // sem resposta, os paineis ficam com o ultimo dado bom
+    return d || {};
+  });
   const [alertas, metas, pj, habitos] = await Promise.all([
-    fetch('/api/financeiro/alertas').then(r => r.ok ? r.json() : {}).catch(() => ({})),
-    fetch('/api/metas').then(r => r.ok ? r.json() : {}).catch(() => ({})),
-    fetch('/api/pj').then(r => r.ok ? r.json() : {}).catch(() => ({})),
-    fetch('/api/tasks/habitos').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+    pega('alertas', '/api/financeiro/alertas'),
+    pega('metas', '/api/metas'),
+    pega('pj', '/api/pj'),
+    pega('habitos', '/api/tasks/habitos')
   ]);
   _renderAlertasCard(alertas);
   _renderMetasCard(metas);
   _renderDasCard(pj);
   _renderHabitosCard(habitos);
+  avisarPaineis(novos);
 }
 
 function _renderAlertasCard(d) {
@@ -6836,10 +6913,10 @@ function _renderAlertasCard(d) {
   }
   const top = arr[0];
   const brl = Number(top.atual).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const extra = arr.length > 1 ? ` <span class="mini-caption">+ ${arr.length - 1} outras</span>` : '';
+  const extra = arr.length > 1 ? `, e mais ${arr.length - 1}` : '';
   el.innerHTML = `
     <p class="mini-metric mini-warn">${top.acima}%</p>
-    <p class="mini-caption">${top.categoria}: R$ ${brl} este mês${extra}</p>
+    <p class="mini-caption">${escapeHtml(_catLabel(top.categoria))}: <span class="mini-valor">R$ ${brl}</span> este mês${extra}</p>
   `;
 }
 
@@ -6852,9 +6929,7 @@ function _renderMetasCard(d) {
     return;
   }
   const top = arr[0];
-  const juntado = Number(top.juntado || 0);
-  const total = Number(top.valor_total || 1);
-  const pct = Math.min(100, Math.round((juntado / total) * 100));
+  const pct = Math.min(100, Math.round(Number(top.pct) || 0));
   const extra = arr.length > 1 ? ` <span class="mini-caption">+ ${arr.length - 1}</span>` : '';
   el.innerHTML = `
     <p class="mini-metric">${pct}%</p>
@@ -6867,13 +6942,12 @@ function _renderDasCard(d) {
   const el = document.getElementById('dash-das');
   if (!el) return;
   const das = d && d.das;
-  if (!das || !das.proxima) {
+  if (!das || !das.proximo) {
     el.innerHTML = '<p class="mini-empty">MEI não configurado</p>';
     return;
   }
-  const p = das.proxima;
-  const vence = new Date(p.vencimento || `${p.ym}-20`);
-  const diff = Math.ceil((vence - new Date()) / (1000 * 60 * 60 * 24));
+  const p = das.proximo;
+  const diff = Math.round((new Date(`${p.venc}T12:00:00`) - new Date(`${hojeLocal()}T12:00:00`)) / 86400000);
   const brl = p.valor ? Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : null;
   let msg, cls = '';
   if (p.pago) { msg = 'Já pago'; cls = 'mini-ok'; }
@@ -7635,7 +7709,7 @@ async function renderConsistenciaHorario() {
     resumoEl.textContent = data.resumo || '';
     const lista = data.por_tarefa || [];
     if (!lista.length) {
-      container.innerHTML = '<div class="hist-consistencia-item hist-consistencia-item--empty">Conclua algumas tarefas — o horário passa a ser salvo agora.</div>';
+      container.innerHTML = '<div class="hist-consistencia-item hist-consistencia-item--empty">Conclua algumas tarefas. O horário passa a ser salvo agora.</div>';
       return;
     }
     const labelNivel = { alta: 'alta', media: 'média', baixa: 'baixa', insuficiente: '—' };
@@ -7660,7 +7734,7 @@ async function renderConsistenciaHorario() {
 }
 
 function heatmapCellColor(info) {
-  const TEAL = '45, 212, 191';
+  const TEAL = '52, 211, 153';
   if (!info) return 'rgba(255,255,255,0.04)';
   const taxa = info.total > 0 ? Math.round((info.concluidas / info.total) * 100) : 0;
   if (taxa >= 90) return `rgba(${TEAL}, 0.95)`;
@@ -7741,10 +7815,10 @@ function renderHeatmap(porDia) {
   const legendHtml = `
     <div class="heatmap-legend">
       <span><i class="heatmap-swatch" style="background:rgba(255,255,255,0.04)"></i>Sem dados</span>
-      <span><i class="heatmap-swatch" style="background:rgba(45,212,191,0.22)"></i>0–49%</span>
-      <span><i class="heatmap-swatch" style="background:rgba(45,212,191,0.45)"></i>50–69%</span>
-      <span><i class="heatmap-swatch" style="background:rgba(45,212,191,0.7)"></i>70–89%</span>
-      <span><i class="heatmap-swatch" style="background:rgba(45,212,191,0.95)"></i>90%+</span>
+      <span><i class="heatmap-swatch" style="background:rgba(52,211,153,0.22)"></i>0–49%</span>
+      <span><i class="heatmap-swatch" style="background:rgba(52,211,153,0.45)"></i>50–69%</span>
+      <span><i class="heatmap-swatch" style="background:rgba(52,211,153,0.7)"></i>70–89%</span>
+      <span><i class="heatmap-swatch" style="background:rgba(52,211,153,0.95)"></i>90%+</span>
     </div>
   `;
 
@@ -7755,6 +7829,9 @@ function renderHeatmap(porDia) {
     </div>
     ${legendHtml}
   `;
+  // quando nao cabe, comeca nos meses recentes; os antigos ficam para o lado
+  const grade = container.querySelector('.heatmap-shell');
+  grade.scrollLeft = grade.scrollWidth;
 
   requestAnimationFrame(() => {
     container.querySelectorAll('.heatmap-cell:not(.heatmap-cell--empty)').forEach((el, i) => {

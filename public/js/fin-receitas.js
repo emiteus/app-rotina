@@ -189,17 +189,17 @@ function renderReceitas() {
 
   let html = '';
   html += `<div class="receitas-grupo">
-    <h3><span>Renda fixa</span><span class="receitas-grupo-meta">${fixas.length} Â· piso ${formatBRL(r.piso || 0)}</span></h3>`;
+    <h3><span>Renda fixa</span><span class="receitas-grupo-meta">${fixas.length} · piso ${formatBRL(r.piso || 0)}</span></h3>`;
   html += fixas.length
     ? fixas.map(cardReceita).join('')
-    : '<p class="receitas-empty">Nenhuma renda fixa neste mÃªs.</p>';
+    : '<p class="receitas-empty">Nenhuma renda fixa neste mês.</p>';
   html += '</div>';
 
   html += `<div class="receitas-grupo">
-    <h3><span>Renda variÃ¡vel</span><span class="receitas-grupo-meta">${variaveis.length} Â· ${formatBRL(r.variavel || 0)}</span></h3>`;
+    <h3><span>Renda variável</span><span class="receitas-grupo-meta">${variaveis.length} · ${formatBRL(r.variavel || 0)}</span></h3>`;
   html += variaveis.length
     ? variaveis.map(cardReceita).join('')
-    : '<p class="receitas-empty">Nenhuma receita variÃ¡vel. Use + Nova receita ou peÃ§a pro assistente.</p>';
+    : '<p class="receitas-empty">Nenhuma receita variável. Use + Nova receita ou peça pro assistente.</p>';
   html += '</div>';
 
   painel.innerHTML = html;
@@ -214,8 +214,8 @@ async function carregarGanhos() {
   const ym = _ganhosYm || _ymAgora();
   if (labelEl) labelEl.textContent = _labelYm(ym);
 
-  resumoEl.innerHTML = '<div class="despesas-kpi"><span class="label">Carregandoâ€¦</span><span class="valor">â€”</span></div>';
-  painel.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">Carregando receitasâ€¦</p>';
+  resumoEl.innerHTML = '<div class="despesas-kpi"><span class="label">Carregando…</span><span class="valor">—</span></div>';
+  painel.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">Carregando receitas…</p>';
 
   try {
     const data = await fetch(`/api/receitas?ym=${encodeURIComponent(ym)}`).then((r) => r.json());

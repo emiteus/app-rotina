@@ -1,5 +1,5 @@
 // App Rotina — Service Worker (Web Push + cache bust)
-const CACHE = 'app-rotina-v121';
+const CACHE = 'app-rotina-v124';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

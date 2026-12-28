@@ -50,8 +50,8 @@
   --radius-md: 10px;
   --radius-lg: 14px;
 
-  --font-ui: 'Plus Jakarta Sans', system-ui, sans-serif;
-  --font-mono: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-ui: 'Geist', system-ui, sans-serif;
+  --font-mono: 'Geist', system-ui, sans-serif;
 
   --transition: 0.18s ease;
 }
@@ -842,7 +842,7 @@ body { padding-left: 240px; }
 
 .card-bar {
   height: 6px;
-  background: rgba(15,23,42,0.06);
+  background: rgba(255, 255, 255, 0.06);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -924,8 +924,8 @@ body { padding-left: 240px; }
 .quick-btn-task:hover,
 .quick-btn-money:hover,
 .quick-btn-event:hover {
-  background: rgba(15,23,42,0.06);
-  border-color: rgba(15,23,42,0.15);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.15);
 }
 
 /* ===== TIMELINE DO DIA ===== */
@@ -1190,7 +1190,7 @@ body { padding-left: 240px; }
   left: -100%;
   width: 100%;
   height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(15,23,42,0.15), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
   transition: left 0.5s;
 }
 
@@ -1426,7 +1426,7 @@ body { padding-left: 240px; }
   margin-top: 10px;
   background: rgba(49, 162, 76, 0.12);
   border: 1px solid rgba(49, 162, 76, 0.35);
-  color: #3fb950;
+  color: var(--success);
   border-radius: 8px;
   padding: 6px 12px;
   font-size: 12px;
@@ -1456,7 +1456,7 @@ body { padding-left: 240px; }
   border-radius: 6px;
 }
 .banco-menu-btn:hover {
-  background: rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--text-primary);
 }
 .banco-menu-drop {
@@ -1479,7 +1479,7 @@ body { padding-left: 240px; }
   text-align: left;
   background: transparent;
   border: none;
-  color: #f85149;
+  color: var(--danger);
   font-size: 12px;
   padding: 8px 10px;
   border-radius: 6px;
@@ -1524,7 +1524,7 @@ body { padding-left: 240px; }
   font-weight: 600;
 }
 .bancos-pinned-toggle:hover {
-  background: rgba(15, 23, 42, 0.04);
+  background: rgba(255, 255, 255, 0.04);
 }
 .bancos-pinned-title { flex-shrink: 0; }
 .bancos-pinned-resumo {
@@ -1836,7 +1836,7 @@ body { padding-left: 240px; }
   flex-direction: column;
   justify-content: flex-end;
   position: relative;
-  background: rgba(15,23,42,0.05);
+  background: rgba(255, 255, 255, 0.05);
   border-radius: 3px 3px 0 0;
   overflow: hidden;
 }
@@ -2052,7 +2052,7 @@ body { padding-left: 240px; }
 #quick-add-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.35);
+  background: rgba(0, 0, 0, 0.7);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   display: flex;
@@ -2272,7 +2272,7 @@ body { padding-left: 240px; }
   align-items: center;
   gap: 12px;
   padding: 12px 24px;
-  border-bottom: 1px solid rgba(15,23,42,0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
   cursor: pointer;
   transition: background var(--transition);
   font-size: 20px;
@@ -2372,7 +2372,7 @@ body { padding-left: 240px; }
   border-radius: 3px;
   cursor: pointer;
   transition: transform 0.2s;
-  border: 1px solid rgba(15,23,42,0.06);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .heatmap-cell:hover {
@@ -2400,7 +2400,7 @@ body { padding-left: 240px; }
 
 .orcamento-barra {
   height: 8px;
-  background: rgba(15,23,42,0.06);
+  background: rgba(255, 255, 255, 0.06);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -2472,7 +2472,7 @@ body.modo-noturno-DISABLED-multicap {
 
 body.modo-noturno-DISABLED-multicap .card {
   background: #1e1f24;
-  border-color: rgba(15,23,42,0.08);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 body.modo-noturno-DISABLED-multicap {
@@ -3290,7 +3290,7 @@ select.modal-input {
   border-radius: 8px;
   color: var(--text-primary);
   font-size: 15px;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Geist', sans-serif;
   font-weight: 500;
   transition: all 0.3s ease;
   flex: 1;
@@ -3346,7 +3346,7 @@ select.modal-input {
   border-radius: 8px;
   color: var(--text-primary);
   font-size: 14px;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Geist', sans-serif;
   transition: all 0.3s ease;
   cursor: pointer;
 }
@@ -3375,7 +3375,7 @@ input[type="datetime-local"] {
   border-radius: 8px;
   color: var(--text-primary);
   font-size: 14px;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Geist', sans-serif;
   transition: all 0.3s ease;
   cursor: pointer;
   width: 100%;
@@ -3436,7 +3436,7 @@ input[type="datetime-local"]::before {
   border-radius: 8px;
   color: var(--text-primary);
   font-size: 14px;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Geist', sans-serif;
   transition: all 0.3s ease;
   cursor: pointer;
 }
@@ -3473,7 +3473,7 @@ input[type="datetime-local"]::before {
   border-radius: 8px;
   color: var(--text-primary);
   font-size: 14px;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Geist', sans-serif;
   transition: all 0.3s ease;
 }
 
@@ -3851,7 +3851,7 @@ body {
   transition: border-color var(--transition), background var(--transition);
   font-family: inherit;
 }
-.btn-secondary:hover { border-color: rgba(15,23,42,0.15); background: var(--bg-card-hover); }
+.btn-secondary:hover { border-color: rgba(255, 255, 255, 0.15); background: var(--bg-card-hover); }
 
 /* ----- Inputs ----- */
 input, select, textarea {
@@ -3940,8 +3940,8 @@ h2, .section-title { color: var(--text-secondary); font-weight: 500; font-size: 
 .modal-btn-cancel { background: transparent; color: var(--text-secondary); border: 1px solid var(--border-strong); }
 
 /* ----- Scrollbar quase invisível ----- */
-::-webkit-scrollbar-thumb { background: rgba(15,23,42,0.08); }
-::-webkit-scrollbar-thumb:hover { background: rgba(15,23,42,0.14); }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.08); }
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.14); }
 
 /* ----- Tabs do financeiro ----- */
 .fin-subtab-btn { color: var(--text-muted) !important; border-bottom-color: transparent !important; font-weight: 500 !important; }
@@ -4251,7 +4251,7 @@ h2::first-letter {
 /* Barras horizontal (categoria/prioridade): trilho + fill uniformes */
 [class*="bar-track"],
 .bar-container {
-  background: rgba(15,23,42,0.05) !important;
+  background: rgba(255, 255, 255, 0.05) !important;
   border-radius: 6px !important;
 }
 
@@ -4357,7 +4357,7 @@ input[type="submit"] {
   font-weight: 600;
   padding: 3px 8px;
   border-radius: 6px;
-  background: rgba(15,23,42,0.06);
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text-muted);
   line-height: 1;
   letter-spacing: 0.02em;
@@ -4365,11 +4365,11 @@ input[type="submit"] {
 }
 .card-delta.card-delta-pos {
   background: rgba(63,185,80,0.14);
-  color: #3fb950;
+  color: var(--success);
 }
 .card-delta.card-delta-neg {
   background: rgba(248,81,73,0.14);
-  color: #f85149;
+  color: var(--danger);
 }
 .card-delta:empty { display: none; }
 .dashboard-kpi-grid .card-mini {
@@ -4599,7 +4599,7 @@ body { overflow-x: hidden !important; }
 .dashboard-kpi-grid .card-bar {
   margin: 0 !important;
   height: 3px !important;
-  background: rgba(15,23,42,0.06) !important;
+  background: rgba(255, 255, 255, 0.06) !important;
   border-radius: 100px !important;
 }
 
@@ -4957,7 +4957,7 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   border: 1px solid var(--border-strong) !important;
   border-radius: 14px !important;
   box-shadow: 0 20px 48px rgba(0,0,0,0.6) !important;
-  font-family: 'Inter', -apple-system, sans-serif !important;
+  font-family: 'Geist', -apple-system, sans-serif !important;
   color: var(--text-primary) !important;
 }
 .flatpickr-calendar.arrowTop::before,
@@ -5164,7 +5164,7 @@ span.flatpickr-weekday {
   font-family: inherit;
   transition: all var(--transition);
 }
-.bulk-btn:hover { color: var(--text-primary); border-color: rgba(15,23,42,0.15); }
+.bulk-btn:hover { color: var(--text-primary); border-color: rgba(255, 255, 255, 0.15); }
 .bulk-btn-ok {
   background: var(--accent) !important;
   color: #ffffff !important;
@@ -5612,7 +5612,7 @@ body.modo-selecao .btn-delete { display: none !important; } /* esconde X individ
 /* ----- Receita (cadastro manual) ----- */
 .receitas-shell {
   width: 100%;
-  max-width: 820px;
+  max-width: none;
   margin: 0 auto;
 }
 .receitas-toolbar {
