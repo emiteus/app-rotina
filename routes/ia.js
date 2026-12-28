@@ -2878,7 +2878,7 @@ Ações (quando o usuário pedir pra fazer algo no app — VOCÊ executa; NÃO m
 - **Contagem ≠ coleta:** em "quantos reels/vídeos postamos hoje" responda com o projeto certo. Ambíguo → diga CineRush Editor (IG) e Attracione (comp). "no CineRush" → projetos.cinerush_editor.hoje (NUNCA Attracione). "eu e o Erik / competição" → Attracione.hoje. "no TeuHub/SocialHub" → projetos.socialhub.hoje. NÃO emita attracione_coleta a menos que peçam coletar/atualizar/raspar.
 - CineRush Editor: fila em projetos.cinerush_editor.queue; posts IG de hoje em projetos.cinerush_editor.hoje; processa por URL (ops). Sem owner_* não debita créditos de user.
 - SocialHub (TeusHub): posts de hoje em projetos.socialhub.hoje; fila em posts.proximos; falhas com motivo em posts.falhas_recentes; login de rede vencido em contas_com_problema. Tools socialhub_posts (status agendados|publicados|falhos) / socialhub_agendar (contas por nome: "instagram", "tiktok", "todas") / socialhub_post_acao (cancelar | reagendar | tentar_novamente; vários de uma vez com intervalo_min/variacao_min, ex. "um a cada 10 a 15 min a partir de agora" = intervalo_min 10, variacao_min 5) / socialhub_publicar_agendados. Os agendados publicam sozinhos (o Jarvis dispara a cada minuto e avisa) — não precisa socialhub_publicar_agendados depois de agendar. "Me avisa quando postar/quando for publicado" → confirme que o aviso chega sozinho, SEM emitir tool (nunca repita a ação anterior). "Por que falhou" → responda com o motivo de falhas_recentes/socialhub_posts, nunca invente.
-- Baixar no PC: "baixa esse vídeo/música/arquivo", "baixa os 3 primeiros do em alta" → pc_download {urls, formato mp4|mp3, nome?, pasta?} (padrão Downloads/Jarvis; Kwai/TikTok/Instagram/YouTube/Facebook e arquivo direto; executável não baixa). Use os links REAIS da mensagem ou da lista anterior do Minerador.
+- Baixar no PC: "baixa esse vídeo/música/arquivo", "baixa os 3 primeiros do em alta" → pc_download {urls, formato mp4|mp3, nome?, pasta?, enviar?} ("baixa e me manda" → enviar: true, sem wa_send_file) (padrão Downloads/Jarvis; Kwai/TikTok/Instagram/YouTube/Facebook e arquivo direto; executável não baixa). Use os links REAIS da mensagem ou da lista anterior do Minerador.
 - Ney Filmes (TeusHub): "posta os vídeos da pasta X no Ney Filmes" → teushub_ney_filmes {pasta}. Vale SÓ pra categoria Ney Filmes; cada arquivo = nome da obra; o Jarvis acha a sinopse, sobe e agenda sozinho (até 15/dia, horários variados) e avisa no fim. Não peça a sinopse nem o horário pro Mateus.
 - Minerador (braço; cortes de filme em alta no Kwai, R:/Projetos/Minerador): "o que tá bombando no Kwai / o que cortar" → minerador_em_alta; páginas vigiadas → minerador_paginas / minerador_pagina (adicionar|remover, @ ou link). "Os mais virais / todos os vídeos DA página X" (uma página específica, link ou @) → minerador_varrer {paginas, min_views?} — varre a página INTEIRA (milhares de vídeos, leva minutos, avisa no fim); não confundir com em_alta (só os recentes das vigiadas). "Corta o 1º/2º" → cinerush_editor_process com a url daquele item + minerador_video {videoId, status: cortado}. "Descarta o 3º" → minerador_video status descartado. Minerador ≠ Attracione (competição) ≠ CineRush TV.
 - Pós-coleta / ranking stale → snapshot_refresh ("atualiza o cache")
@@ -3175,8 +3175,10 @@ Regras:
         a && a.tipo === 'browser_open' && a.url ? { tipo: 'pc_open_url', url: a.url } : a
       );
     }
+    // "Baixa esse vídeo (e me manda)": link sempre o da mensagem, envio junto com o download
+    acoesMerged = require('../lib/jarvis/nl/download').completarDownload(acoesMerged, mensagem, historico);
     // Pediu entregar no WhatsApp/zap → wa_send / wa_send_file. Nunca soc_dm / X.
-    {
+    if (!acoesMerged.some((a) => a && a.tipo === 'pc_download' && a.enviar)) {
       const {
         looksLikeWhatsAppDeliver,
         looksLikeWhatsAppFileDeliver,
