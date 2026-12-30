@@ -14,7 +14,7 @@
  * POST /api/patrick/pedidos/:id/erro           { nota }            não deu: avisa no grupo
  * POST /api/patrick/pedidos/:id/alternativa    { texto, legenda }  PC pede outra versão pro Mateus escolher (a anterior segue aprovável)
  * POST /api/patrick/pedidos/:id/previa         bytes do mp4 → vídeo no grupo, status previa. x-headline (lance), x-mudei (o que o ajuste mudou)
- * POST /api/patrick/pedidos/:id/final          bytes do mp4 → arquivo no grupo (sem legenda), status entregue
+ * POST /api/patrick/pedidos/:id/final          bytes do mp4 (até 200 MB) → arquivo no grupo (sem legenda), status entregue
  * GET  /api/patrick/pedidos/:id/midia/:n       reserva: mídia pela Evolution (até 60 MB)
  * GET  /api/patrick/pedidos                    últimos pedidos
  * GET  /api/patrick/config | POST /config      { grupo, revisao, prontos, mateus, patrick }
@@ -27,6 +27,7 @@
  */
 const express = require('express');
 const { authenticateToken } = require('../lib/jarvis/devices/store');
+const blobs = require('../lib/jarvis/devices/blobs');
 const P = require('../lib/patrick-whats');
 
 const router = express.Router();
@@ -125,10 +126,27 @@ router.post(
   rota(async (req) => P.previa(req.params.id, req.device.id, bytes(req), cabecalho(req, 'x-arquivo'), cabecalho(req, 'x-headline'), cabecalho(req, 'x-mudei')))
 );
 
+// A Evolution recusa pedido acima de 136 MB, e o base64 aumenta o vídeo em 1/3. Por isso, acima de 90 MB, ele fica no
+// disco e a Evolution busca por link (como no /api/jarvis-device/enviar). Teto de 200 MB com ok do Mateus (30/12/2026).
+const FINAL_POR_LINK = 90e6;
+const FINAL_MAX = 200 * 1024 * 1024;
+const finalNaMemoria = express.raw({ type: 'application/octet-stream', limit: '90mb' });
+
 router.post(
   '/pedidos/:id/final',
-  express.raw({ type: 'application/octet-stream', limit: '95mb' }),
-  rota(async (req) => P.final(req.params.id, req.device.id, bytes(req), cabecalho(req, 'x-arquivo')))
+  (req, res, next) => (Number(req.get('content-length')) > FINAL_POR_LINK ? next() : finalNaMemoria(req, res, next)),
+  rota(async (req) => {
+    const nome = cabecalho(req, 'x-arquivo');
+    const tamanho = Number(req.get('content-length')) || 0;
+    if (tamanho <= FINAL_POR_LINK) return P.final(req.params.id, req.device.id, bytes(req), nome);
+    if (tamanho > FINAL_MAX) throw Object.assign(new Error('o final passa de 200 MB'), { status: 413 });
+    const { blobId } = await blobs.receber(req, { deviceId: req.device.id, mime: 'video/mp4', fileName: nome || 'final.mp4', tamanho });
+    try {
+      return await P.final(req.params.id, req.device.id, { url: blobs.abrirLink(blobId) }, nome);
+    } finally {
+      blobs.soltar(blobId);
+    }
+  })
 );
 
 router.get('/pedidos/:id/midia/:n', rota(async (req, res) => {

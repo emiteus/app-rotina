@@ -35,7 +35,8 @@ before(async () => {
   };
   evo.sendWhatsAppMedia = async (para, b64, opts) => {
     if (antesDeEnviar) await antesDeEnviar('midia', para, opts);
-    enviados.push({ tipo: 'midia', para, opts, bytes: Buffer.from(b64, 'base64').length });
+    const bytes = opts.url ? (await (await fetch(opts.url)).arrayBuffer()).byteLength : Buffer.from(b64, 'base64').length;
+    enviados.push({ tipo: 'midia', para, opts, bytes });
     if (opts.mediatype === 'document') doBot.set(`BOTM${seq + 1}`, opts.fileName);
       return { key: { id: `BOTM${++seq}` } };
   };
@@ -1004,6 +1005,7 @@ test('rotas: token de aparelho, fila e upload da prévia em bytes', async (t) =>
   const app = express();
   app.use(express.json({ limit: '2mb' }));
   app.use('/api/patrick', require('../routes/patrick'));
+  app.use('/api/jarvis-device', require('../routes/jarvis-device'));
   const srv = app.listen(0);
   t.after(() => srv.close());
   const base = `http://127.0.0.1:${srv.address().port}/api/patrick`;
@@ -1031,6 +1033,34 @@ test('rotas: token de aparelho, fila e upload da prévia em bytes', async (t) =>
   assert.equal(enviados[enviados.length - 1].opts.fileName, 'prévia 9.mp4');
   r = await fetch(`${base}/pedidos/${p.id}/final`, { method: 'POST', headers: { ...h('jdv_pc'), 'content-type': 'application/octet-stream' }, body: Buffer.from('x') });
   assert.equal(r.status, 409, 'final só depois de aprovado');
+  // final: pequeno vai nos bytes; acima de 90 MB vai por link, que morre no fim do envio; acima de 200 MB é recusado
+  const linkAntes = process.env.JARVIS_PUBLIC_URL;
+  process.env.JARVIS_PUBLIC_URL = `http://127.0.0.1:${srv.address().port}`;
+  t.after(() => { if (linkAntes === undefined) delete process.env.JARVIS_PUBLIC_URL; else process.env.JARVIS_PUBLIC_URL = linkAntes; });
+  const aprova = (corpo) => fetch(`${base}/pedidos/${p.id}/aprovar`, { method: 'POST', headers: { ...h('jdv_pc'), 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+  const mandaFinal = async (tam) => {
+    assert.equal((await (await fetch(`${base}/proximo?so=exportar`, { headers: h('jdv_pc') })).json()).pedido.id, p.id);
+    return fetch(`${base}/pedidos/${p.id}/final`, { method: 'POST', headers: { ...h('jdv_pc'), 'content-type': 'application/octet-stream', 'x-arquivo': encodeURIComponent('30-12 Seleção.mp4') }, body: Buffer.alloc(tam, 7) });
+  };
+  assert.equal((await aprova({})).status, 200);
+  r = await mandaFinal(1000);
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(enviados.at(-1).bytes, 1000);
+  assert.equal(enviados.at(-1).opts.url, undefined);
+  assert.equal((await aprova({})).status, 409, 'entregue só sai outra vez com deNovo');
+  assert.equal((await aprova({ deNovo: true })).status, 200);
+  r = await mandaFinal(118308596);
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal((await r.json()).status, 'entregue');
+  assert.equal(enviados.at(-1).bytes, 118308596, 'chegou inteiro pelo link');
+  assert.equal(enviados.at(-1).opts.fileName, '30-12 Seleção.mp4');
+  assert.equal((await fetch(enviados.at(-1).opts.url)).status, 404, 'o link morre no fim do envio');
+  const quantos = enviados.length;
+  assert.equal((await aprova({ deNovo: true })).status, 200);
+  r = await mandaFinal(200 * 1024 * 1024 + 1).catch(() => null); // recusado antes de ler o corpo: a conexão pode cair
+  if (r) assert.equal(r.status, 413);
+  assert.equal(enviados.length, quantos, 'acima de 200 MB nada sai');
+  await db.run(`UPDATE patrick_pedidos SET status = 'previa', trabalhador = NULL WHERE id = $1`, [p.id]);
   r = await fetch(`${base}/pedidos`, { headers: h('jdv_pc') });
   assert.equal((await r.json()).pedidos[0].id, p.id);
   r = await fetch(`${base}/lance`, { method: 'POST', headers: { ...h('jdv_pc'), 'content-type': 'application/json' }, body: '{}' });
